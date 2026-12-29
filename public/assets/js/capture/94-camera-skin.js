@@ -5,7 +5,7 @@
  */
 (function(){
   'use strict';
-  const BUILD = 'foodnote_beta_0_22_179_capture_search_select_qty_fix_20260530';
+  const BUILD = 'foodnote_' + (window.FOODNOTE_VERSION || '0.24.0-beta.1');
   const $ = (id) => document.getElementById(id);
   let installed = false;
   let queued = false;

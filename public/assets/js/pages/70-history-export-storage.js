@@ -549,6 +549,9 @@ function editEntry(id) {
   if (entry._detailsLoaded === false && !entry.__loadingDetails) {
     entry.__loadingDetails = true;
     try { showSaveStatus('Chargement de la journée…'); } catch (e) { fnSwallow('70-history-export-storage:566', e); }
+    // Pendant le chargement, les lignes sport de la journée PRÉCÉDENTE ne doivent pas rester
+    // dans le formulaire : un ajout d'aliment les enregistrerait sur cette journée.
+    try { sportRows.forEach(r => document.getElementById('sport-row-'+r)?.remove()); sportRows = []; } catch (e) { fnSwallow('70-history:editEntry-sport', e); }
     loadEntryDetailsNative(entry.id)
       .then(() => editEntry(id))
       .catch(e => { entry.__loadingDetails = false; console.warn('[FoodNote] détail journée indisponible', e); showSaveStatus('Détail journée indisponible', true); });

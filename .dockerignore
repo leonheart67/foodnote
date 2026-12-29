@@ -1,0 +1,19 @@
+# Données et secrets : ne jamais entrer dans l'image
+database/
+data/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+# Dépendances (installées dans l'image sous /srv)
+node_modules/
+# Dépôt et poubelle
+.git/
+.gitignore
+*.bak*
+*.log
+*.zip
+*.tgz
+# Android / outils locaux non utilisés par le serveur
+android/

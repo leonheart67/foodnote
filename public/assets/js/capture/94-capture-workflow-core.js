@@ -78,6 +78,7 @@
     crop: { x: 8, y: 10, w: 84, h: 68 },
     cropDrag: null,
     skipMealSelect: false,
+    autoMeal: false,
     openedFromMealButton: false,
     ocrPassSummary: null
   };
@@ -193,6 +194,28 @@
   function normalizeCaptureMeal(value) {
     const meal = String(value || '').trim();
     return ['breakfast', 'lunch', 'dinner', 'snack'].includes(meal) ? meal : 'lunch';
+  }
+
+  // Mémoire du dernier repas utilisé : quand on enchaîne les ajouts, on ne redemande pas le repas.
+  // Valable pour la même journée et pendant 90 minutes après le dernier ajout.
+  const LAST_MEAL_KEY = 'foodnote_capture_last_meal';
+  const CAPTURE_MEAL_LABELS = { breakfast: 'Petit-déj', lunch: 'Déjeuner', dinner: 'Dîner', snack: 'Collation' };
+  function captureJournalDateNow() { return String(document.getElementById('f-date')?.value || ''); }
+  function rememberCaptureMeal(meal) {
+    try { localStorage.setItem(LAST_MEAL_KEY, JSON.stringify({ meal: normalizeCaptureMeal(meal), date: captureJournalDateNow(), at: Date.now() })); } catch (e) { fnSwallow('94:lastMealSet', e); }
+  }
+  function recentCaptureMeal() {
+    try {
+      const v = JSON.parse(localStorage.getItem(LAST_MEAL_KEY) || 'null');
+      if (!v || !v.meal || !v.date || v.date !== captureJournalDateNow()) return null;
+      if (Date.now() - Number(v.at || 0) > 90 * 60 * 1000) return null;
+      return normalizeCaptureMeal(v.meal);
+    } catch (e) { fnSwallow('94:lastMealGet', e); return null; }
+  }
+  function captureAddFooterHTML(primaryClass) {
+    if (!state.autoMeal) return `<button class="btn-primary" data-action="confirm-selected">${primaryClass}</button>`;
+    const label = CAPTURE_MEAL_LABELS[state.targetMeal] || 'repas';
+    return `<button class="btn-primary" data-action="confirm-selected">&#x2713; Ajouter au ${label}</button><button data-action="change-meal">Changer de repas</button>`;
   }
 
   // ── Fournisseur IA côté client (APK/local) : Groq par défaut, Mistral en option.
@@ -471,7 +494,7 @@
       body.innerHTML = renderSearch();
       const hasResults = state.results && state.results.length > 0;
       footer.innerHTML = hasResults
-        ? `<button class="btn-primary" data-action="confirm-selected">&#x2713; Ajouter au journal</button><button data-action="close">Annuler</button>`
+        ? `${captureAddFooterHTML('&#x2713; Ajouter au journal')}<button data-action="close">Annuler</button>`
         : `<button data-action="close">Annuler</button>`;
       setTimeout(() => $('#capture-search-input')?.focus(), 60);
     } else if (state.current === STATES.MEAL_SELECT) {
@@ -492,7 +515,7 @@
         footer.innerHTML = `<button class="btn-primary" data-action="confirm-selected">Ajouter la sélection</button><button data-action="select-all-ia">Tout sélectionner</button><button data-action="clear-ia-selection">Tout désélectionner</button><button data-action="back-mode">Retour</button><button data-action="close">Fermer</button>`;
         requestAnimationFrame(updateIaTextSelectionSummary);
       } else {
-        footer.innerHTML = `<button class="btn-primary" data-action="confirm-selected">Ajouter au journal</button><button data-action="back-mode">Retour</button><button data-action="close">Fermer</button>`;
+        footer.innerHTML = `${captureAddFooterHTML('Ajouter au journal')}<button data-action="back-mode">Retour</button><button data-action="close">Fermer</button>`;
       }
     } else if (state.current === STATES.PHOTO_CAPTURE) {
       body.innerHTML = renderPhotoCapture();
@@ -1961,6 +1984,7 @@
         return;
       }
       if (action === 'confirm-with-meal') return confirmWithMeal();
+      if (action === 'change-meal') { state.skipMealSelect = false; state.autoMeal = false; return confirmSelected(); }
       if (action === 'set-meal') {
         state.targetMeal = el && el.dataset.meal ? el.dataset.meal : 'lunch';
         // Mettre à jour visuellement
@@ -1995,6 +2019,7 @@
 
   function openPicker() {
     state.skipMealSelect = false;
+    state.autoMeal = false;
     state.openedFromMealButton = false;
     showModal();
     transition(STATES.IDLE);
@@ -2006,6 +2031,11 @@
     state.mode = opts.mode || MODES.SEARCH;
     state.targetMeal = normalizeCaptureMeal(opts.meal || state.targetMeal || 'lunch');
     state.skipMealSelect = !!opts.skipMealSelect;
+    state.autoMeal = false;
+    if (!state.skipMealSelect && state.mode !== MODES.IA_TEXT) {
+      const recent = recentCaptureMeal();
+      if (recent) { state.targetMeal = recent; state.skipMealSelect = true; state.autoMeal = true; }
+    }
     state.openedFromMealButton = !!opts.fromMealButton;
     try { if (state.skipMealSelect && typeof window.setFoodAddTargetMeal === 'function') window.setFoodAddTargetMeal(state.targetMeal); } catch (e) { fnSwallow('94-capture-workflow-core:2019', e); }
     state.token++;
@@ -2170,38 +2200,50 @@
     try {
       if (sf.base !== false) getLocalFoods().forEach(item => add(item, item.source || 'base'));
       const localFiltered = found.filter(item => normalizeText(item.nom).includes(normalizeText(q))).slice(0, 8);
-      let recipeMatches = [];
-      let external = [];
-      // Ordre voulu : Recettes → Base → CIQUAL → OpenFoodFacts.
-      // Les recettes sont des aliments composés maison : elles doivent sortir dans la même recherche, avec leur filtre dédié.
-      if (sf.recipe !== false) recipeMatches = await searchEndpoint('/api/recipes/search?q=' + encodeURIComponent(q) + '&limit=8', 'recipe');
-      if (sf.ciq !== false) external = external.concat(await searchEndpoint('/api/ciqual/search?q=' + encodeURIComponent(q), 'CIQUAL'));
-      if (sf.off !== false) external = external.concat(await searchEndpoint('/api/off/search?q=' + encodeURIComponent(q), 'OpenFoodFacts'));
+      // Affichage PROGRESSIF : les aliments de la base s'affichent tout de suite, puis chaque source
+      // (Recettes, CIQUAL, OpenFoodFacts) s'ajoute dès qu'elle répond. Avant, les sources étaient
+      // interrogées l'une après l'autre sans délai maximum : une source lente retardait tout.
+      const parts = { recipe: sf.recipe !== false ? null : [], ciq: sf.ciq !== false ? null : [], off: sf.off !== false ? null : [] };
+      const paint = () => {
+        if (token !== state.token) return;
+        const pending = parts.recipe === null || parts.ciq === null || parts.off === null;
+        const prevKey = (state.results && state.results[state.selectedIndex]) ? normalizeText(state.results[state.selectedIndex].nom) : '';
+        const merged = [];
+        const mergedSeen = new Set();
+        (parts.recipe || []).concat(localFiltered, parts.ciq || [], parts.off || []).forEach(item => {
+          const n = normalizeFoodItem(item, qty, item.source || item._source || 'base');
+          const key = normalizeText(n.nom) + '|' + (n.brand || n.source || '');
+          if (!n.nom || mergedSeen.has(key)) return;
+          mergedSeen.add(key);
+          merged.push(n);
+        });
+        if (!merged.length) {
+          if (pending) { box.className = 'capture-results-list muted'; box.textContent = 'Recherche…'; return; }
+          const free = { nom: q, qty, kcal: 0, prot: 0, gluc: 0, lip: 0, source: 'création manuelle', note: 'À compléter ou analyser par IA' };
+          state.results = [free];
+          box.innerHTML = `<button class="capture-result-card selected" data-action="confirm-selected"><div class="capture-result-main"><strong>+ Créer “${escapeHtml(q)}”</strong><small>Valeurs à 0 : utilise ensuite l’IA ou l’édition.</small></div></button>`;
+          return;
+        }
+        const keep = prevKey ? merged.findIndex(m => normalizeText(m.nom) === prevKey) : -1;
+        state.results = merged;
+        state.selectedIndex = keep >= 0 ? keep : 0;
+        box.className = 'capture-results-list';
+        box.innerHTML = merged.map((item, idx) => resultCard(item, idx)).join('') + (pending ? `<div class="capture-help">Recherche dans les autres sources…</div>` : `<div class="capture-help">Sélectionne un résultat puis valide.</div>`);
+        const footer = document.getElementById('capture-footer');
+        if (footer && state.current === STATES.SEARCH_FOOD) {
+          footer.innerHTML = `${captureAddFooterHTML('&#x2713; Ajouter au journal')}<button data-action="close">Annuler</button>`;
+        }
+      };
+      paint(); // base locale immédiatement
+      const run = (key, url, label) => searchEndpoint(url, label).then(r => { parts[key] = r || []; paint(); });
+      const jobs = [];
+      if (sf.recipe !== false) jobs.push(run('recipe', '/api/recipes/search?q=' + encodeURIComponent(q) + '&limit=8', 'recipe'));
+      if (sf.ciq !== false) jobs.push(run('ciq', '/api/ciqual/search?q=' + encodeURIComponent(q), 'CIQUAL'));
+      if (sf.off !== false) jobs.push(run('off', '/api/off/search?q=' + encodeURIComponent(q), 'OpenFoodFacts'));
+      await Promise.all(jobs);
       if (token !== state.token) return;
-      const merged = [];
-      const mergedSeen = new Set();
-      recipeMatches.concat(localFiltered, external).forEach(item => {
-        const n = normalizeFoodItem(item, qty, item.source || item._source || 'base');
-        const key = normalizeText(n.nom) + '|' + (n.brand || n.source || '');
-        if (!n.nom || mergedSeen.has(key)) return;
-        mergedSeen.add(key);
-        merged.push(n);
-      });
-
-      if (!merged.length) {
-        const free = { nom: q, qty, kcal: 0, prot: 0, gluc: 0, lip: 0, source: 'création manuelle', note: 'À compléter ou analyser par IA' };
-        state.results = [free];
-        box.innerHTML = `<button class="capture-result-card selected" data-action="confirm-selected"><div class="capture-result-main"><strong>+ Créer “${escapeHtml(q)}”</strong><small>Valeurs à 0 : utilise ensuite l’IA ou l’édition.</small></div></button>`;
-        return;
-      }
-      state.results = merged;
-      state.selectedIndex = 0;
-      box.className = 'capture-results-list';
-      box.innerHTML = merged.map((item, idx) => resultCard(item, idx)).join('') + `<div class="capture-help">Sélectionne un résultat puis valide.</div>`;
-      const footer = document.getElementById('capture-footer');
-      if (footer && state.current === STATES.SEARCH_FOOD) {
-        footer.innerHTML = `<button class="btn-primary" data-action="confirm-selected">✓ Ajouter au journal</button><button data-action="close">Annuler</button>`;
-      }
+      if (parts.recipe === null) parts.recipe = []; if (parts.ciq === null) parts.ciq = []; if (parts.off === null) parts.off = [];
+      paint();
     } catch (e) {
       box.className = 'capture-results-list muted';
       box.textContent = 'Recherche partielle : ' + (e.message || e);
@@ -2235,7 +2277,11 @@
         else if (url.indexOf('/api/off/') === 0) ldata = { products: [] }; // OFF live pas encore câblé
         if (ldata) return (ldata.products || ldata.items || []).map(x => ({ ...x, _source: source, source: source }));
       }
-      const res = await fetch(url, { headers: apiUserHeaders({ 'Accept': 'application/json' }) });
+      const ctl = new AbortController();
+      const tmo = setTimeout(() => ctl.abort(), 6000); // une source qui ne répond pas ne bloque plus la recherche
+      let res;
+      try { res = await fetch(url, { headers: apiUserHeaders({ 'Accept': 'application/json' }), signal: ctl.signal }); }
+      finally { clearTimeout(tmo); }
       if (!res.ok) return [];
       const data = await res.json();
       return (data.products || data.items || []).map(x => ({ ...x, _source: source, source: source }));
@@ -4527,6 +4573,7 @@ Règles :
     if (!state.results.length) throw new Error('Aucun aliment à ajouter.');
     if (state.busy) return;
     state.targetMeal = normalizeCaptureMeal(state.targetMeal || 'lunch');
+    rememberCaptureMeal(state.targetMeal);
     if (typeof window !== 'undefined') {
       window.foodAddTargetMeal = state.targetMeal || 'lunch';
       const until = Date.now() + 2600;

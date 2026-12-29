@@ -4,7 +4,7 @@
  * Ne doit pas gérer : les règles CSS de navigation, les calculs nutritionnels ou les flux de capture.
  */
 (function(){
-  const BUILD = 'foodnote_beta_0_22_179_capture_search_select_qty_fix_20260530';
+  const BUILD = 'foodnote_' + (window.FOODNOTE_VERSION || '0.24.0-beta.1');
   const NAV_ID = 'foodnote-mobile-nav-shell';
   let root = null;
   let refreshTimer = null;

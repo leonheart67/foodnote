@@ -43,7 +43,7 @@ const OFFLINE_MODE = process.env.FOODNOTE_OFFLINE_MODE === '1';
 // Source unique de la version : package.json (le client 90-diagnostics.js et docker-compose.yml doivent suivre ; vérifié par foodnote-static-check).
 const APP_VERSION = require('./package.json').version;
 const APP_LABEL = process.env.FOODNOTE_APP_LABEL || `FoodNote ${APP_VERSION}`;
-const APP_BUILD = 'foodnote_beta_0_22_179_photo_groq_nutri_v4_force_batch_20260531';
+const APP_BUILD = `foodnote_${APP_VERSION}`;
 const FOODNOTE_DEBUG_SYNC = process.env.FOODNOTE_DEBUG_SYNC === '1';
 const APP_RELEASE = 'Refactor code journal : sélections date via refresh centralisé';
 
@@ -5887,16 +5887,58 @@ function getOffStatusSync() {
   }
 }
 
-function foodnoteOffSearchSqlite(q) {
+// Requêtes OFF exécutées dans un worker : le serveur reste réactif même si le scan est long.
+// Au-delà de OFF_QUERY_TIMEOUT_MS, la requête est abandonnée (worker relancé) et on répond « partiel ».
+const { Worker } = require('worker_threads');
+const OFF_QUERY_TIMEOUT_MS = Number(process.env.FOODNOTE_OFF_TIMEOUT_MS || 4000);
+let offWorker = null, offSeq = 0;
+const offPending = new Map();
+function offWorkerStop(err) {
+  const w = offWorker; offWorker = null;
+  for (const [id, p] of offPending) { clearTimeout(p.timer); p.reject(err || new Error('worker OFF arrêté')); }
+  offPending.clear();
+  if (w) { try { w.terminate(); } catch (_) { swallow('server:offWorkerStop', _); } }
+}
+function offWorkerEnsure() {
+  if (offWorker) return offWorker;
+  const w = new Worker(path.join(__dirname, 'scripts', 'runtime', 'off-query-worker.js'));
+  w.on('message', (m) => {
+    const p = offPending.get(m.id); if (!p) return;
+    offPending.delete(m.id); clearTimeout(p.timer);
+    m.error ? p.reject(new Error(m.error)) : p.resolve(m.rows);
+  });
+  w.on('error', (e) => { if (offWorker === w) offWorkerStop(e); });
+  w.on('exit', () => { if (offWorker === w) offWorkerStop(new Error('worker OFF terminé')); });
+  w.unref();
+  offWorker = w;
+  return w;
+}
+function offQueryAsync(sql, params) {
+  return new Promise((resolve, reject) => {
+    let w; try { w = offWorkerEnsure(); } catch (e) { return reject(e); }
+    const id = ++offSeq;
+    const timer = setTimeout(() => {
+      offPending.delete(id);
+      const e = new Error('timeout OFF'); e.timeout = true;
+      reject(e);
+      offWorkerStop(e); // coupe le scan en cours, le prochain appel relance un worker
+    }, OFF_QUERY_TIMEOUT_MS);
+    offPending.set(id, { resolve, reject, timer });
+    w.postMessage({ id, dbPath: OFF_DB, sql, params });
+  });
+}
+const _offSearchCache = new Map();
+async function foodnoteOffSearchSqlite(q) {
   const query = String(q || '').trim();
   const tokens = foodnoteSearchTokensServer(query);
-  if (!query || query.length < 2 || !tokens.length) return [];
-  if (!fs.existsSync(OFF_DB)) return [];
-  let dbOff = null;
+  if (!query || query.length < 2 || !tokens.length) return { products: [] };
+  if (!fs.existsSync(OFF_DB)) return { products: [] };
+  const cacheKey = normalizeStr(query);
+  const hit = _offSearchCache.get(cacheKey);
+  if (hit && Date.now() - hit.t < 10 * 60 * 1000) return hit.v;
   try {
-    dbOff = openOffSqliteReadonly();
-    if (!tableExistsSqlite(dbOff, 'aliments')) return [];
-    const cols = getOffColumnsSqlite(dbOff);
+    const cols = await offQueryAsync("SELECT name FROM pragma_table_info('aliments')", []).then(r => r.map(c => c.name));
+    if (!cols.length) return { products: [] };
     const selectCode = cols.includes('code') ? 'code' : "NULL AS code";
     const hasBrand = cols.includes('marque');
     const clauses = [];
@@ -5910,15 +5952,14 @@ function foodnoteOffSearchSqlite(q) {
       }
       clauses.push('(' + ors.join(' OR ') + ')');
     }
-    const rows = dbOff.prepare(`
+    const rows = await offQueryAsync(`
       SELECT ${selectCode}, nom, ${hasBrand ? 'marque' : "'' AS marque"}, kcal100, prot100, gluc100, lip100, fibres100
       FROM aliments
       WHERE ${clauses.join(' AND ')}
         AND kcal100 IS NOT NULL
         AND kcal100 > 0
         AND kcal100 < 1000
-      LIMIT 80
-    `).all(...params);
+      LIMIT 80`, params);
     const ranked = rows
       .map(r => ({ r, score: foodnoteNormalizedSearchScore((r.nom || '') + ' ' + (r.marque || ''), query) }))
       .filter(x => x.score > 0)
@@ -5932,22 +5973,23 @@ function foodnoteOffSearchSqlite(q) {
       seen.add(key); deduped.push(r);
       if (deduped.length >= 10) break;
     }
-    return { products: deduped, barcode_ready: cols.includes('code') };
+    const out = { products: deduped, barcode_ready: cols.includes('code') };
+    if (_offSearchCache.size > 300) _offSearchCache.clear();
+    _offSearchCache.set(cacheKey, { t: Date.now(), v: out });
+    return out;
   } catch (e) {
-    return { products: [], error: e.message };
-  } finally {
-    try { if (dbOff) dbOff.close(); } catch (_) { swallow('server:5932', _); }
+    return { products: [], error: e.timeout ? undefined : e.message, timeout: !!e.timeout };
   }
 }
-app.get('/api/off/search', (req, res) => {
+app.get('/api/off/search', async (req, res) => {
   const q = (req.query.q || '').trim();
   if (!q || q.length < 2) return res.json({ products: [] });
   if (!fs.existsSync(OFF_DB)) {
     return res.status(503).json({ error: 'Base OpenFoodFacts non disponible — import en cours ou non lancé.' });
   }
-  const out = foodnoteOffSearchSqlite(q);
+  const out = await foodnoteOffSearchSqlite(q);
   if (out && out.error) return res.status(500).json({ error: out.error });
-  res.json({ products: (out && out.products) || [], source: 'local', barcode_ready: !!(out && out.barcode_ready) });
+  res.json({ products: (out && out.products) || [], source: 'local', timeout: !!(out && out.timeout), barcode_ready: !!(out && out.barcode_ready) });
 });
 
 // Résout une liste d'aliments (nom + qty) contre base perso > CIQUAL > OFF.
@@ -7221,7 +7263,7 @@ async function foodnoteVisionNutritionReference(userId, name) {
   }
   for (const term of foodnoteVisionSearchTerms(name)) {
     try {
-      const off = foodnoteOffSearchSqlite(term);
+      const off = await foodnoteOffSearchSqlite(term);
       const list = (off && off.products) || [];
       const valid = list.find(r => Number(r.kcal100 || 0) > 0);
       if (valid) return { ...valid, nutrition_source: 'openfoodfacts' };

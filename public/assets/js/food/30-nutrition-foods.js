@@ -5019,29 +5019,47 @@ async function enrichDBSuggestionsWithExternal(q, token) {
     });
   }
 
-  // CIQUAL et OpenFoodFacts sont indépendants : les lancer en parallèle évite
-  // d'additionner leurs latences (avant : CIQUAL puis OFF, donc plusieurs secondes
-  // possibles sur un réseau lent).
-  const [ciq, off] = await Promise.all([
-    foodSourceFilters.ciq ? searchCIQForAutocomplete(q) : Promise.resolve({items:[], error:false}),
-    foodSourceFilters.off ? searchOFFForAutocomplete(q) : Promise.resolve({items:[], error:false})
-  ]);
-  if (token !== dbAutoToken || isDBQuantitySearchGuardActive()) return;
-  if (foodSourceFilters.ciq) {
-    addList(ciq.items, 'ciq');
-    if (ciq.error) status.push('CIQUAL backend non disponible');
-  }
-  if (foodSourceFilters.off) {
-    addList(off.items, 'off');
-    if (off.error) status.push('OpenFoodFacts indisponible ici');
-  }
-
-  const extras = external.slice(0, 12);
-  if (!extras.length && status.length) extras.push({type:'status', text: status.join(' · ')});
-  renderDBSuggestions(q, extras);
+  // CIQUAL et OpenFoodFacts sont indépendants et lancés en parallèle. On affiche
+  // chaque source DÈS qu'elle répond : une source lente (OFF) ne retarde plus
+  // l'affichage de l'autre (CIQUAL) ni des aliments de la base.
+  let ciq = foodSourceFilters.ciq ? null : {items:[], error:false};
+  let off = foodSourceFilters.off ? null : {items:[], error:false};
+  const paint = () => {
+    if (token !== dbAutoToken || isDBQuantitySearchGuardActive()) return;
+    external.length = 0; status.length = 0;
+    seen.clear(); local.forEach(s => seen.add(foodnoteIdentityKeyOf(s.item)));
+    if (ciq) { addList(ciq.items, 'ciq'); if (ciq.error) status.push('CIQUAL backend non disponible'); }
+    if (off) { addList(off.items, 'off'); if (off.error) status.push('OpenFoodFacts indisponible ici'); }
+    const extras = external.slice(0, 12);
+    const pending = !ciq || !off;
+    if (!extras.length && !pending && status.length) extras.push({type:'status', text: status.join(' · ')});
+    if (pending) extras.push({type:'loading'});
+    renderDBSuggestions(q, extras);
+  };
+  const pCiq = foodSourceFilters.ciq ? searchCIQForAutocomplete(q).then(r => { ciq = r; paint(); }) : Promise.resolve();
+  const pOff = foodSourceFilters.off ? searchOFFForAutocomplete(q).then(r => { off = r; paint(); }) : Promise.resolve();
+  await Promise.all([pCiq, pOff]);
+  if (!ciq) ciq = {items:[], error:false};
+  if (!off) off = {items:[], error:false};
+  paint();
 }
 
+// fetch avec délai maximum : une source qui ne répond pas ne doit jamais bloquer l'affichage.
+function fnFetchTimeout(url, ms, opts) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  return fetch(url, Object.assign({}, opts || {}, { signal: ctl.signal })).finally(() => clearTimeout(t));
+}
+// Cache court des résultats externes (mêmes frappes / retours arrière = instantané).
+const _extSearchCache = new Map();
 async function searchOFFForAutocomplete(q) {
+  const k = 'off:' + normalizeSearchText(q), h = _extSearchCache.get(k);
+  if (h && Date.now() - h.t < 300000) return h.v;
+  const v = await searchOFFForAutocompleteRaw(q);
+  if (!v.error) { if (_extSearchCache.size > 120) _extSearchCache.clear(); _extSearchCache.set(k, { t: Date.now(), v }); }
+  return v;
+}
+async function searchOFFForAutocompleteRaw(q) {
   const out = [];
   let hadError = false;
   function addProduct(p) {
@@ -5063,7 +5081,7 @@ async function searchOFFForAutocomplete(q) {
 
   // 1) Backend local, si ton app en a un.
   try {
-    const r = await fetch('/api/off/search?q=' + encodeURIComponent(q));
+    const r = await fnFetchTimeout('/api/off/search?q=' + encodeURIComponent(q), 5000);
     if (r.ok) {
       const data = await r.json();
       (data.products || data.items || []).slice(0, 8).forEach(addProduct);
@@ -5081,7 +5099,7 @@ async function searchOFFForAutocomplete(q) {
       page_size: '8',
       fields: 'product_name_fr,product_name,generic_name_fr,generic_name,nutriments,brands'
     });
-    const r = await fetch('https://world.openfoodfacts.org/cgi/search.pl?' + params.toString(), {mode:'cors'});
+    const r = await fnFetchTimeout('https://world.openfoodfacts.org/cgi/search.pl?' + params.toString(), 3500, {mode:'cors'});
     if (!r.ok) throw new Error('OFF HTTP ' + r.status);
     const data = await r.json();
     (data.products || []).forEach(addProduct);
@@ -5101,7 +5119,7 @@ async function searchCIQForAutocomplete(q) {
     if (__be === 'local' && window.FoodNoteStorage) {
       data = await window.FoodNoteStorage.ciqual.search(q, 8);
     } else {
-      const r = await fetch('/api/ciqual/data?q=' + encodeURIComponent(q));
+      const r = await fnFetchTimeout('/api/ciqual/data?q=' + encodeURIComponent(q), 6000);
       data = await readJSONResponse(r, 'CIQUAL');
     }
     (Array.isArray(data) ? data : (data.products || data.items || [])).slice(0, 8).forEach(p => {

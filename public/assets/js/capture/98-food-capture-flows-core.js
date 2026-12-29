@@ -5,7 +5,7 @@
 (function FoodNoteFoodCaptureFlowsCore(){
   'use strict';
 
-  const VERSION = 'foodnote_beta_0_22_179_capture_search_select_qty_fix_20260530';
+  const VERSION = 'foodnote_' + (window.FOODNOTE_VERSION || '0.24.0-beta.1');
   const MODES = Object.freeze({
     BARCODE: 'barcode',
     NUTRITION_TABLE: 'nutrition_table',

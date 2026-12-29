@@ -5,7 +5,7 @@
  */
 (function(){
   'use strict';
-  const BUILD = 'foodnote_beta_0_22_179_capture_search_select_qty_fix_20260530';
+  const BUILD = 'foodnote_' + (window.FOODNOTE_VERSION || '0.24.0-beta.1');
   function esc(v){return String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
   async function fetchJson(url, options){ const r=await fetch(url, options||{cache:'no-store'}); const text=await r.text(); let data={}; try{data=JSON.parse(text||'{}')}catch(e){throw new Error('Réponse non JSON: '+text.slice(0,80).replace(/\s+/g,' '));} if(!r.ok||data.ok===false) throw new Error(data.error||('HTTP '+r.status)); return data; }
   function currentDate(){ try{ if(typeof selectedDate!=='undefined' && selectedDate) return selectedDate; }catch (_) { fnSwallow('91-mqtt-home-assistant:11', _); } try { if (typeof foodnoteLocalISODate === 'function') return foodnoteLocalISODate(); } catch (_) { fnSwallow('91-mqtt-home-assistant:11', _); } return new Date().toISOString().slice(0,10); }

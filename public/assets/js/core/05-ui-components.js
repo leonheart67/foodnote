@@ -151,5 +151,5 @@
       ${pct !== null && /macro-(kcal|prot|gluc|lip)/.test(opts.cls || '') ? `<span class="fn-ui-smart-ring" style="--p:${pct}%"><span>${Math.round(pct)}</span></span>` : ''}
     </button>`;
   }
-  window.FoodNoteUI = { version:'0.22.179', esc, cls, page, panel, tile, featureGrid, sectionHead, button, field, filterGrid, chip, macroChips, dayStrip, foodRow, dayJournalCard, metric, alertCard, smartBadge };
+  window.FoodNoteUI = { version:(window.FOODNOTE_VERSION||'0.24.0-beta.1'), esc, cls, page, panel, tile, featureGrid, sectionHead, button, field, filterGrid, chip, macroChips, dayStrip, foodRow, dayJournalCard, metric, alertCard, smartBadge };
 })();

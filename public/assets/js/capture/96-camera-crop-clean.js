@@ -4,7 +4,7 @@
  * Ne doit pas gérer : l'apparence CSS, le traitement OCR ou les calculs nutritionnels.
  */
 (function(){
-  const BUILD = window.FOODNOTE_BUILD || 'foodnote_beta_0_22_179_capture_search_select_qty_fix_20260530';
+  const BUILD = window.FOODNOTE_BUILD || 'foodnote_' + (window.FOODNOTE_VERSION || '0.24.0-beta.1');
   const STYLE_ID = 'foodnote-crop-shell-engine-02213';
   const state = {
     active: false,

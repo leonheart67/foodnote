@@ -585,7 +585,8 @@ function openTodayEntryOrDefault() {
     editEntry(todayEntry.id);
     return true;
   }
-  if (!sportRows || !sportRows.length) addSportRow('VTT (modéré)', 430, 1);
+  // Aucune ligne sport préremplie : une ligne « par défaut » confirmée était enregistrée
+  // comme vraie séance dès le premier aliment ajouté de la journée.
   return false;
 }
 
@@ -1481,7 +1482,7 @@ function renderSportDayCarousel() {
 
 
 
-// FoodNote beta 0.22.179 — bilan quotidien intégré au Journal, sans badge flottant global
+// bilan quotidien intégré au Journal, sans badge flottant global
 const FOODNOTE_DAILY_REVIEW_DEFAULT_HOUR = 18;
 let foodnoteReviewStep = 0;
 const FOODNOTE_REVIEW_STEPS = ['weight', 'food', 'sport', 'feeling', 'note'];
