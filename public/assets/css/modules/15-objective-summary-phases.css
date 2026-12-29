@@ -1,0 +1,17 @@
+/*
+ * FoodNote — résumé Objectif et déplacement des phases
+ * Rôle : conserver les classes historiques encore utilisées par #page-objectif
+ *         pour son résumé, ses actions et les marqueurs de déplacement des phases.
+ * Ne doit pas gérer : la page Profil actuelle, Stats, le shell ou les données métier.
+ * Convention : les noms `profile-*` existent encore dans le DOM d’Objectif ; ne pas les réutiliser pour de nouveaux composants.
+ */
+
+.profile-summary { background:linear-gradient(135deg, rgba(29,158,117,0.18), rgba(29,158,117,0.04)); border:0.5px solid rgba(29,158,117,0.35); border-radius:14px; padding:16px; }
+.profile-name { font-size:24px; font-weight: var(--fn-ds-w-semibold); color:var(--text); line-height:1.1; }
+.profile-muted { font-size:13px; color:var(--text3); line-height:1.45; }
+.profile-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.profile-chip { display:inline-flex; align-items:center; gap:5px; padding:3px 8px; border-radius:999px; background:var(--green-bg); color:var(--green-dark); font-size:11px; font-weight: var(--fn-ds-w-medium); }
+.phase-card { position:relative; }
+@media (max-width:700px) {
+  .profile-name { font-size:21px; }
+}

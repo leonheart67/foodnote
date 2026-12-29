@@ -1,0 +1,104 @@
+/*
+ * FoodNote — thème des éléments globaux.
+ * Rôle : Appliquer les tokens de thème au shell, à la navigation, aux tableaux, champs et textes partagés.
+ * Ne doit pas gérer : les boutons, les liens, la géométrie des pages, les styles spécifiques à un écran, la capture ou les calculs nutritionnels.
+ *
+ * Migration : ce module contient encore des sélecteurs historiques larges. Ils seront réduits
+ * progressivement, composant par composant, uniquement avec validation visuelle équivalente.
+ */
+
+.app-layout,
+.main-content,
+.page,
+.page.active,
+.page-content,
+.content,
+.view,
+.screen {
+  background: transparent !important;
+  color: var(--text) !important;
+}
+
+.sidebar,
+.app-sidebar,
+aside,
+.nav,
+.topbar,
+.app-header,
+header {
+  background: var(--bg2) !important;
+  color: var(--text) !important;
+  border-color: var(--border2) !important;
+}
+
+.sb-item,
+.sb-sub-item,
+.nav-tab,
+.sidebar a,
+.sidebar button {
+  color: var(--text2) !important;
+}
+
+.sb-item.active,
+.sb-sub-item.active,
+.nav-tab.active,
+.sidebar .active,
+.side-nav .active {
+  background: var(--bg3) !important;
+  color: var(--text) !important;
+  border-color: var(--border2) !important;
+}
+
+table,
+thead,
+tbody,
+tr,
+th,
+td {
+  border-color: var(--border2) !important;
+}
+
+thead,
+th {
+  background: var(--bg3) !important;
+}
+
+input,
+select,
+textarea,
+.export-box,
+.macro-ref,
+.sport-box,
+.deficit-bar,
+.add-form,
+.food-action-menu,
+.dropdown,
+.modal,
+.modal-content,
+.drawer {
+  background: var(--bg) !important;
+  color: var(--text) !important;
+  border-color: var(--border2) !important;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text4);
+}
+
+label,
+small,
+.muted,
+.subtitle,
+.hint,
+.help,
+.card-title,
+.sec-label,
+.add-lbl,
+.qty-unit,
+.macro-lbl,
+.macro-target,
+.food-macro-line,
+.empty-state {
+  color: var(--text3) !important;
+}

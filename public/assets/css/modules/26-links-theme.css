@@ -1,0 +1,9 @@
+/*
+ * FoodNote — thème global des liens.
+ * Rôle : Conserver la couleur globale historique des liens pendant la migration CSS.
+ * Ne doit pas gérer : les boutons, la navigation, les liens métier spécifiques ou la logique JavaScript.
+ *
+ * Ce petit module existe pour préserver exactement l’ordre de cascade historique après l’extraction des boutons.
+ */
+
+a { color: var(--green-dark) !important; }

@@ -1,6 +1,6 @@
 services:
   foodnote:
-    image: ${FOODNOTE_IMAGE:-foodnote:0.22.179}
+    image: ${FOODNOTE_IMAGE:-foodnote:0.24.0-beta.1}
     build:
       context: .
       dockerfile: Dockerfile
@@ -9,7 +9,7 @@ services:
     working_dir: /app
     entrypoint:
       - sh
-      - /app/start.sh
+      - /app/scripts/runtime/start.sh
     ports:
       - "8085:3000"
     environment:
@@ -17,7 +17,6 @@ services:
       - DATA_DIR=/data
       - PUBLIC_DIR=/app/public
       - NODE_PATH=/srv/node_modules:/app/node_modules
-      - FOODNOTE_APP_LABEL=FoodNote beta 0.22.179
       - FOODNOTE_TZ=Europe/Paris
       - FOODNOTE_CIQUAL_AUTO_DOWNLOAD=0
       # Intégration Home Assistant / MQTT
@@ -36,5 +35,4 @@ services:
       # Désactivé par défaut pour une publication GitHub plus propre.
       # - FOODNOTE_ALLOW_UI_SECRET_STORAGE=${FOODNOTE_ALLOW_UI_SECRET_STORAGE:-0}
     volumes:
-      - ${FOODNOTE_APP_DIR:-.}:/app:ro
       - ${FOODNOTE_DATA_DIR:-./database}:/data

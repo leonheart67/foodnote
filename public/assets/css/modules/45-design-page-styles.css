@@ -1,0 +1,681 @@
+/*
+ * FoodNote — styles de page encore rattachés à la couche design
+ * Rôle : Conserver temporairement les règles de page situées après le premier bloc Récap extrait de 71-design-tokens.css.
+ * Ne doit pas gérer : de nouvelles règles ou corrections. Chaque bloc doit être migré vers son propriétaire fonctionnel.
+ *
+ * Migration : fichier transitoire. Son ordre dans la cascade est volontairement conservé pour garantir un rendu identique.
+ */
+
+@media (max-width: 820px) {
+  html body #page-objectif.objectif-page.active,
+  html body #page-recap.page.active {
+    width: 100% !important;
+    max-width: 100% !important;
+    padding-top: 18px !important;
+  }
+  html body #page-objectif.objectif-page .stats-commercial-grid,
+  html body #page-objectif.objectif-page .objectif-method-grid,
+  html body #page-recap .fn-ui-metric-grid,
+  html body #page-recap .foodnote-smart-dashboard-grid {
+    grid-template-columns: 1fr !important;
+  }
+  html body #page-recap .fn-ui-panel,
+  html body #page-recap .fn-ui-panel-pad,
+  html body #page-objectif.objectif-page .fn-ui-panel,
+  html body #page-objectif.objectif-page .card {
+    padding: 18px !important;
+  }
+}
+
+
+
+
+html body #page-objectif.objectif-page .profile-summary-main::before,
+html body #page-objectif.objectif-page .profile-summary-main::after,
+html body #page-objectif.objectif-page .objectif-method-card::before,
+html body #page-objectif.objectif-page .objectif-method-card::after,
+html body #page-objectif.objectif-page .stats-commercial-card::before,
+html body #page-objectif.objectif-page .stats-commercial-card::after,
+html body #page-objectif.objectif-page #objectif-programme::before,
+html body #page-objectif.objectif-page #objectif-programme::after,
+html body #page-objectif.objectif-page #objectif-programme-builder::before,
+html body #page-objectif.objectif-page #objectif-programme-builder::after,
+html body #page-objectif.objectif-page .objectif-phase-guide::before,
+html body #page-objectif.objectif-page .objectif-phase-guide::after {
+  content: none;
+  display: none;
+}
+html body #page-objectif.objectif-page .profile-summary-main,
+html body #page-objectif.objectif-page .objectif-method-card,
+html body #page-objectif.objectif-page .stats-commercial-card,
+html body #page-objectif.objectif-page #objectif-programme {
+  position: relative !important;
+  overflow: visible !important;
+  background: var(--fn-ds-surface) !important;
+  background-image: none !important;
+  color: var(--fn-ds-text) !important;
+  border: 1px solid var(--fn-ds-border) !important;
+  border-radius: var(--fn-ds-radius-lg) !important;
+  box-shadow: none !important;
+}
+html body #page-objectif.objectif-page .profile-summary-main {
+  min-height: 0 !important;
+  padding: 24px !important;
+  display: flex !important;
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  gap: 18px !important;
+}
+html body #page-objectif.objectif-page .profile-chip {
+  position: static !important;
+  display: inline-block !important;
+  width: auto !important;
+  height: auto !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  margin: 0 0 6px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--fn-ds-muted) !important;
+  font-size: 10px !important;
+  font-weight: var(--fn-ds-w-bold) !important;
+  letter-spacing: .13em !important;
+  text-transform: uppercase !important;
+  box-shadow: none !important;
+}
+html body #page-objectif.objectif-page .profile-name {
+  font-size: clamp(22px, 2.1vw, 28px) !important;
+  line-height: 1.08 !important;
+  font-weight: var(--fn-ds-w-medium) !important;
+  letter-spacing: -.035em !important;
+  color: var(--fn-ds-text) !important;
+}
+html body #page-objectif.objectif-page .profile-muted {
+  max-width: 620px !important;
+  color: var(--fn-ds-muted) !important;
+  font-size: 13px !important;
+  line-height: 1.45 !important;
+}
+html body #page-objectif.objectif-page .profile-actions {
+  flex: 0 0 auto !important;
+  align-self: center !important;
+  display: flex !important;
+  gap: 10px !important;
+  flex-wrap: wrap !important;
+  justify-content: flex-end !important;
+}
+
+
+@media (max-width: 820px) {
+  html body #page-objectif.objectif-page .profile-summary-main {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+  }
+  html body #page-objectif.objectif-page .profile-actions {
+    width: 100% !important;
+    justify-content: flex-start !important;
+  }
+}
+
+
+:root {
+
+  --fn-main-macro-kcal: var(--fn-ds-kcal);
+  --fn-main-macro-prot: var(--fn-ds-prot);
+  --fn-main-macro-gluc: var(--fn-ds-gluc);
+  --fn-main-macro-lip: var(--fn-ds-lip);
+  --calm-yellow: var(--fn-ds-gluc);
+
+  --fn-energy-orange: var(--fn-ds-kcal);
+  --fn-energy-green: var(--fn-ds-prot);
+  --fn-energy-pink: var(--fn-ds-gluc);
+}
+
+
+
+
+
+
+:root {
+  --fn-page-width: var(--fn-ds-content-width, 1280px);
+
+  --fn-surface: var(--fn-ds-surface, #ffffff);
+  --fn-surface-soft: var(--fn-ds-bg-soft, #fbf8f2);
+  --fn-text: var(--fn-ds-text, #20231f);
+  --fn-text-soft: var(--fn-ds-text-soft, #5c6258);
+  --fn-muted: var(--fn-ds-muted, #89857c);
+  --fn-border: var(--fn-ds-border, rgba(46, 53, 43, .12));
+  --fn-border-soft: rgba(46, 53, 43, .10);
+  --fn-radius-widget: 14px;
+  --fn-radius-row: 12px;
+  --fn-radius-field: 10px;
+  --fn-radius-pill: 999px;
+
+  --fn-panel-padding: 24px;
+  --fn-widget-padding: 16px;
+  --fn-row-padding: 12px 14px;
+
+  --fn-accent: var(--fn-ds-accent, #3f7a57);
+  --fn-accent-soft: var(--fn-ds-accent-soft, #e1efe2);
+  --fn-accent-strong: var(--fn-ds-accent-strong, #2e5d42);
+}
+
+
+html body .fn-page {
+  width: min(100%, var(--fn-page-width)) !important;
+  max-width: var(--fn-page-width) !important;
+  margin-inline: auto !important;
+  color: var(--fn-text) !important;
+}
+
+html body .fn-page-body {
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+}
+
+
+html body .fn-panel {
+  background: var(--fn-surface) !important;
+  background-image: none !important;
+  color: var(--fn-text) !important;
+  border: 1px solid var(--fn-border) !important;
+  border-radius: var(--fn-radius-panel) !important;
+  box-shadow: none !important;
+}
+
+html body .fn-panel:not(.journal-hero):not(.journal-sticky-summary) {
+  padding: var(--fn-panel-padding) !important;
+}
+
+
+html body .fn-panel .fn-panel {
+  border-radius: var(--fn-radius-widget) !important;
+}
+
+
+html body .fn-widget {
+  background: var(--fn-surface) !important;
+  color: var(--fn-text) !important;
+  border: 1px solid var(--fn-border-soft) !important;
+  border-radius: var(--fn-radius-widget) !important;
+}
+
+html body .fn-widget:not(.fn-metric):not(.fn-grid) {
+  padding: var(--fn-widget-padding) !important;
+}
+
+
+html body .fn-metric {
+  --fn-local-accent: var(--fn-accent);
+  --fn-local-accent-soft: var(--fn-accent-soft);
+
+  position: relative !important;
+  background: var(--fn-surface) !important;
+  background-image: none !important;
+  color: var(--fn-text) !important;
+  border: 1px solid var(--fn-border-soft) !important;
+  border-radius: var(--fn-radius-widget) !important;
+  overflow: hidden !important;
+}
+
+html body .fn-metric::after {
+  content: "" !important;
+  position: absolute !important;
+  left: 16px !important;
+  right: 16px;
+  bottom: 10px !important;
+  height: 3px !important;
+  border-radius: 999px !important;
+  background: var(--fn-local-accent) !important;
+  opacity: .32;
+  box-shadow: none !important;
+  filter: none;
+}
+
+html body .fn-list .fn-row {
+  border-bottom: 1px solid var(--fn-border-soft) !important;
+}
+
+
+html body .fn-field {
+  background: var(--fn-surface) !important;
+  color: var(--fn-text) !important;
+  border: 1px solid var(--fn-border) !important;
+  border-radius: var(--fn-radius-field) !important;
+  box-shadow: none !important;
+}
+
+
+html body .fn-pill {
+  background: var(--fn-ds-surface-soft) !important;
+  background-image: none !important;
+  color: var(--fn-text-soft) !important;
+  border: 1px solid var(--fn-border-soft) !important;
+  border-radius: var(--fn-radius-pill) !important;
+  box-shadow: none !important;
+}
+
+
+html body .fn-btn {
+  border-radius: var(--fn-radius-pill) !important;
+  border: 1px solid var(--fn-border) !important;
+  background: var(--fn-surface) !important;
+  color: var(--fn-text-soft) !important;
+  box-shadow: none !important;
+}
+
+html body .fn-btn.active,
+html body .fn-btn.is-active,
+html body .fn-btn.fn-ui-button-primary,
+html body .fn-btn.btn-primary,
+html body .fn-btn.journal-add-btn {
+  background: var(--fn-accent-soft) !important;
+  color: var(--fn-accent-strong) !important;
+  border-color: transparent !important;
+}
+
+
+html body .fn-icon {
+  background: var(--fn-accent-soft) !important;
+  color: var(--fn-accent-strong) !important;
+  border-color: var(--fn-border-soft) !important;
+  box-shadow: none !important;
+  filter: saturate(.72) !important;
+}
+
+
+html body .fn-grid,
+html body .fn-list {
+  max-width: 100% !important;
+}
+
+
+html body .fn-accent-neutral {
+  --fn-local-accent: var(--fn-accent);
+  --fn-local-accent-soft: var(--fn-accent-soft);
+}
+
+html body .fn-accent-kcal {
+  --fn-local-accent: var(--fn-kcal);
+  --fn-local-accent-soft: var(--fn-kcal-soft);
+}
+
+html body .fn-accent-protein {
+  --fn-local-accent: var(--fn-protein);
+  --fn-local-accent-soft: var(--fn-protein-soft);
+}
+
+html body .fn-accent-carbs {
+  --fn-local-accent: var(--fn-carbs);
+  --fn-local-accent-soft: var(--fn-carbs-soft);
+}
+
+html body .fn-accent-fat {
+  --fn-local-accent: var(--fn-fat);
+  --fn-local-accent-soft: var(--fn-fat-soft);
+}
+
+html body .fn-accent-good {
+  --fn-local-accent: var(--fn-accent);
+  --fn-local-accent-soft: var(--fn-accent-soft);
+}
+
+html body .fn-accent-warning {
+  --fn-local-accent: var(--fn-ds-warning, #d19845);
+  --fn-local-accent-soft: #f6ead8;
+}
+
+html body .fn-accent-danger {
+  --fn-local-accent: var(--fn-ds-danger, #b96758);
+  --fn-local-accent-soft: #f4e2df;
+}
+
+
+html body .fn-accent-kcal .fn-icon,
+html body .fn-icon.fn-accent-kcal {
+  background: var(--fn-kcal-soft) !important;
+  color: var(--fn-kcal) !important;
+}
+
+
+
+html body #page-objectif .fn-metric,
+html body #page-recap .fn-metric {
+  background: var(--fn-surface) !important;
+  background-image: none !important;
+}
+
+
+@media (max-width: 820px) {
+  :root {
+    --fn-panel-padding: 18px;
+    --fn-widget-padding: 14px;
+  }
+
+  html body .fn-page {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+}
+
+
+
+
+
+
+html body .fn-panel,
+html body .fn-widget,
+html body .fn-metric,
+html body .fn-row,
+html body .card,
+html body .fn-ui-panel,
+html body .fn-ui-surface,
+html body .fn-ui-tile,
+html body .fn-ui-alert,
+html body .journal-section-card,
+html body .journal-tile-card,
+html body .journal-foods-block,
+html body .journal-meals-card,
+html body .database-explorer-card,
+html body .notification-card,
+html body .food-current-meal-card,
+html body .ocr-panel,
+html body .recipe-ai-result,
+html body .barcode-result {
+  background-color: var(--fn-surface, #fff) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+
+html body .fn-grid,
+html body .fn-list,
+html body .journal-extra-grid,
+html body .stats-commercial-grid,
+html body .objectif-commercial-grid,
+html body .objectif-target-grid,
+html body .fn-ui-metric-grid,
+html body .foodnote-smart-dashboard-grid {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+
+
+html body .fn-row,
+html body .meal-row,
+html body .journal-food-row,
+html body .entry-row,
+html body .db-row,
+html body .database-row,
+html body .sport-row,
+html body .recap-row,
+html body .recap-item,
+html body #hist-list > *,
+html body .meal-group,
+html body .aliment-item,
+html body .custom-food-row,
+html body .food-line {
+  background: var(--fn-ds-surface) !important;
+  background-image: none !important;
+  color: var(--fn-text, var(--fn-ds-text)) !important;
+  border: 1px solid var(--fn-border-soft, rgba(46, 53, 43, .10)) !important;
+  border-radius: var(--fn-radius-row, 12px) !important;
+  box-shadow: none !important;
+}
+
+
+html body .fn-list .fn-row,
+html body .journal-meals-card .fn-row,
+html body #hist-list > *,
+html body .database-list .fn-row {
+  padding-left: 12px !important;
+  padding-right: 12px !important;
+}
+
+
+html body #page-journal .journal-meals-card [class*="meal"],
+html body #page-journal .journal-meals-card [class*="repas"],
+html body #page-journal .journal-meals-card [class*="row"] {
+  background: var(--fn-ds-surface) !important;
+  background-image: none !important;
+  border-color: var(--fn-border-soft, rgba(46, 53, 43, .10)) !important;
+}
+
+
+
+html body #page-journal .journal-extra-grid {
+  width: 100% !important;
+  max-width: 100% !important;
+  display: grid !important;
+  grid-template-columns: 1fr !important;
+  gap: 16px !important;
+  margin-top: 16px !important;
+}
+
+html body #page-journal .journal-extra-grid > *,
+html body #page-journal .journal-advanced,
+html body #page-journal details.journal-advanced {
+  width: 100% !important;
+  max-width: 100% !important;
+}
+
+
+
+html body #food-add-modal .fn-panel,
+html body #food-add-modal .fn-widget,
+html body #food-add-modal .fn-metric,
+html body #food-add-modal .food-add-panel,
+html body #food-add-modal .food-add-dialog,
+html body #food-add-modal .food-current-meal-card,
+html body #food-add-modal .recipe-ai-result,
+html body #food-add-modal .ocr-panel,
+html body #food-add-modal .barcode-result,
+html body [class*="recipe"] .fn-widget,
+html body [class*="recipe"] .fn-metric,
+html body [class*="ingredient"] .fn-widget,
+html body [class*="ingredient"] .fn-metric {
+  background: var(--fn-ds-surface) !important;
+  background-image: none !important;
+  border-color: var(--fn-border-soft, rgba(46, 53, 43, .10)) !important;
+  box-shadow: none !important;
+}
+
+
+html body [class*="recipe"] .fn-metric,
+html body [class*="nutrition"] .fn-metric,
+html body [class*="nutri"] .fn-metric,
+html body .recipe-ai-result [class*="kcal"],
+html body .recipe-ai-result [class*="prot"],
+html body .recipe-ai-result [class*="gluc"],
+html body .recipe-ai-result [class*="lip"] {
+  background: var(--fn-ds-surface) !important;
+  background-image: none !important;
+}
+
+
+html body #page-objectif [class*="target"]::before,
+html body #page-objectif [class*="target"]::after,
+html body #page-objectif .fn-ui-phase-zone::before,
+html body #page-objectif .fn-ui-phase-zone::after {
+  opacity: .12;
+  filter: none;
+  box-shadow: none !important;
+}
+
+
+
+html body #page-donnees .fn-panel,
+html body #page-donnees .fn-widget,
+html body #page-donnees .fn-row,
+html body #page-donnees .card,
+html body #page-bases .fn-panel,
+html body #page-bases .fn-widget,
+html body #page-bases .fn-row,
+html body #page-bases .card,
+html body #page-bases [class*="unit"],
+html body #page-bases [class*="row"],
+html body #page-donnees [class*="backup"],
+html body #page-donnees [class*="diagnostic"],
+html body #page-donnees [class*="mqtt"] {
+  background-color: var(--fn-ds-surface) !important;
+  background-image: none !important;
+  border-color: var(--fn-border-soft, rgba(46, 53, 43, .10)) !important;
+  box-shadow: none !important;
+}
+
+
+html body #page-donnees pre,
+html body #page-donnees code,
+html body #page-bases pre,
+html body #page-bases code {
+  border: 1px solid var(--fn-border-soft, rgba(46, 53, 43, .10)) !important;
+}
+
+
+
+html body #page-sport .fn-panel,
+html body #page-sport .fn-widget,
+html body #page-sport .fn-row,
+html body #page-sport [class*="activity"],
+html body #page-sport [class*="sport-row"],
+html body #page-stats .fn-panel,
+html body #page-stats .fn-widget,
+html body #page-stats .fn-metric,
+html body #page-stats .card,
+html body #page-historique .fn-row,
+html body #page-historique #hist-list > *,
+html body #page-historique .card {
+  background-color: var(--fn-ds-surface) !important;
+  background-image: none !important;
+  border-color: var(--fn-border-soft, rgba(46, 53, 43, .10)) !important;
+}
+
+
+
+
+html body .fn-metric::before {
+  display: none;
+}
+
+
+html body .fn-pill,
+html body .badge,
+html body [class*="badge"],
+html body [class*="chip"],
+html body [class*="pill"] {
+  background: var(--fn-ds-surface-soft) !important;
+  background-image: none !important;
+  color: var(--fn-text-soft, var(--fn-ds-text-soft)) !important;
+  border-color: var(--fn-border-soft, rgba(46, 53, 43, .10)) !important;
+  box-shadow: none !important;
+}
+
+
+
+@media (max-width: 820px) {
+  html body #page-journal .journal-extra-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  html body .fn-row,
+  html body .fn-widget,
+  html body .fn-metric {
+    border-radius: 12px !important;
+  }
+}
+
+
+
+
+
+
+html body .fn-carousel-zone,
+html body .journal-day-row-carousel,
+html body .sport-day-row-carousel,
+html body .fn-ui-day-strip {
+  width: 100% !important;
+  max-width: 100% !important;
+  background: var(--fn-surface, var(--fn-ds-surface)) !important;
+  background-image: none !important;
+  border: 1px solid var(--fn-border, rgba(46, 53, 43, .12)) !important;
+  border-radius: var(--fn-radius-panel, 18px) !important;
+  box-shadow: none !important;
+}
+
+html body .journal-day-row-carousel.fn-carousel-zone,
+html body .sport-day-row-carousel.fn-carousel-zone {
+  padding: 14px !important;
+  margin-bottom: 18px !important;
+}
+
+html body .fn-carousel-zone .journal-day-card,
+html body .fn-carousel-zone .fn-ui-day-chip {
+  background: var(--fn-ds-surface) !important;
+  background-image: none !important;
+  border: 1px solid var(--fn-border-soft, rgba(46, 53, 43, .10)) !important;
+  box-shadow: none !important;
+}
+
+html body .fn-carousel-zone .journal-day-card.active,
+html body .fn-carousel-zone .fn-ui-day-chip.active {
+  color: var(--fn-text, var(--fn-ds-text)) !important;
+  border-color: rgba(65, 101, 70, .28) !important;
+}
+
+
+html body .fn-carousel-zone .journal-day-carousel-wrap,
+html body .fn-carousel-zone .journal-day-carousel,
+html body .fn-carousel-zone .fn-ui-day-strip {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+
+
+html body #page-journal .journal-meals-card .meal-group,
+html body #page-journal .journal-meals-card [class*="meal"],
+html body #page-journal .journal-meals-card [class*="repas"],
+html body #page-historique #hist-list > *,
+html body #page-historique [class*="history"],
+html body #page-historique [class*="journal-day"],
+html body #page-bases [class*="unit"],
+html body #page-bases [class*="row"],
+html body #page-donnees [class*="backup"],
+html body #page-donnees [class*="diagnostic"],
+html body #page-donnees [class*="mqtt"],
+html body #page-sport [class*="activity"],
+html body #page-sport [class*="sport-row"] {
+  background: var(--fn-ds-surface) !important;
+  background-image: none !important;
+  color: var(--fn-text, var(--fn-ds-text)) !important;
+  border-color: var(--fn-border-soft, rgba(46, 53, 43, .10)) !important;
+  box-shadow: none !important;
+}
+
+
+html body #page-historique #hist-list > * {
+  margin-bottom: 10px !important;
+}
+
+
+html body #page-journal .journal-meals-card tbody,
+html body #page-journal .journal-meals-card tr,
+html body #page-journal .journal-meals-card td {
+  background: var(--fn-ds-surface) !important;
+  background-image: none !important;
+}
+
+
+
+
+html body #page-recap .fn-ui-smart-badge,
+html body #page-recap .fn-metric {
+  background: var(--fn-ds-surface) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}

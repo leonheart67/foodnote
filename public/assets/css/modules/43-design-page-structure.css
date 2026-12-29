@@ -1,0 +1,554 @@
+/*
+ * FoodNote — styles de page legacy extraits des tokens
+ * Rôle : conserver temporairement les règles de layout/page qui se trouvaient après les alias de compatibilité dans 71-design-tokens.css.
+ * Ne doit pas gérer : les tokens ni recevoir de nouvelles corrections.
+ * Migration : découper progressivement par propriétaire de page/composant en conservant la cascade.
+ */
+
+html,
+body,
+.app-layout,
+.main-wrap {
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  background:
+    radial-gradient(circle at 0 0, rgba(255,255,255,.66), transparent 28%),
+    linear-gradient(180deg, var(--fn-ds-bg-soft) 0%, var(--fn-ds-bg) 48%, var(--fn-ds-bg) 100%) !important;
+  color: var(--fn-ds-text) !important;
+}
+
+.main-wrap {
+  display: block !important;
+  margin: 0 !important;
+  padding: 0 clamp(18px, 2.5vw, 36px) 72px !important;
+  overflow: visible !important;
+}
+
+
+html body .main-wrap > .page,
+html body #page-journal,
+html body #page-sport,
+html body #page-historique,
+html body #page-stats,
+html body #page-objectif,
+html body #page-recap,
+html body #page-ia,
+html body #page-bases,
+html body #page-donnees,
+html body #page-profil,
+html body #page-onboarding {
+  width: min(100%, var(--fn-ds-content-width)) !important;
+  max-width: var(--fn-ds-content-width) !important;
+  min-width: 0;
+  margin-inline: auto !important;
+  padding-top: 30px !important;
+  background: transparent !important;
+  color: var(--fn-ds-text) !important;
+}
+
+
+html body .main-wrap > .page > .fn-ui-page,
+html body .main-wrap > .page > .fn-ui-page-narrow,
+html body .main-wrap > .page > .fn-ui-stack,
+html body #page-sport > .fn-ui-page,
+html body #page-profil > .fn-ui-page,
+html body #page-stats > .fn-ui-page,
+html body #page-bases > .fn-ui-page,
+html body #page-donnees > .fn-ui-page,
+html body #page-ia > .fn-ui-page,
+html body #page-historique > .fn-ui-page {
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+
+
+html body #page-objectif > *,
+html body #page-recap > *,
+html body #page-journal > *,
+html body #page-sport > *,
+html body #page-profil > *,
+html body #page-stats > *,
+html body #page-bases > *,
+html body #page-donnees > *,
+html body #page-ia > * {
+  max-width: 100% !important;
+}
+
+
+html body .card,
+html body .fn-ui-surface,
+html body .fn-ui-panel,
+html body .fn-ui-panel-pad,
+html body .journal-section-card,
+html body .journal-tile-card,
+html body .journal-main-card,
+html body .journal-foods-block,
+html body .journal-meals-card,
+html body details.card,
+html body .profile-summary-main,
+html body .profile-summary,
+html body .stats-commercial-grid > *,
+html body .fn-ui-chart-tile,
+html body .fn-ui-chart-wide,
+html body .food-add-panel,
+html body .food-add-dialog,
+html body .food-current-meal-card,
+html body .ocr-panel,
+html body .recipe-ai-result,
+html body .barcode-result,
+html body #page-sport .fn-ui-panel,
+html body #page-profil .fn-ui-panel,
+html body #page-objectif .card,
+html body #page-objectif .fn-ui-panel,
+html body #page-ia .card,
+html body #page-ia .fn-ui-panel,
+html body #page-bases .card,
+html body #page-bases .fn-ui-panel,
+html body #page-donnees .card,
+html body #page-donnees .fn-ui-panel,
+html body #page-stats .card,
+html body #page-recap .card {
+  background: var(--fn-ds-surface) !important;
+  color: var(--fn-ds-text) !important;
+  border: 1px solid var(--fn-ds-border) !important;
+  border-radius: var(--fn-ds-radius-lg) !important;
+  box-shadow: none !important;
+}
+
+
+html body .fn-ui-surface-soft,
+html body .card.fn-ui-surface-soft,
+html body .fn-ui-feature,
+html body .fn-ui-tile,
+html body .fn-ui-alert,
+html body .food-current-meal-card,
+html body .ocr-panel,
+html body .recipe-ai-result,
+html body .barcode-result,
+html body .db-row,
+html body .meal-group {
+  background: var(--fn-ds-bg-soft) !important;
+  color: var(--fn-ds-text) !important;
+  border-color: var(--fn-ds-border) !important;
+  box-shadow: none !important;
+}
+
+
+html body .fn-ui-title,
+html body .profile-name,
+html body .card-title,
+html body .fn-section-title,
+html body .journal-meals-title,
+html body .fn-orbit-title,
+html body h1,
+html body h2,
+html body h3 {
+  color: var(--fn-ds-text) !important;
+}
+
+html body .fn-ui-sub,
+html body .profile-muted,
+html body .journal-meals-subtitle,
+html body .fn-ui-muted,
+html body small,
+html body .muted {
+  color: var(--fn-ds-muted) !important;
+  opacity: 1 !important;
+}
+
+html body .fn-ui-icon,
+html body .fn-section-icon,
+html body .journal-meals-icon,
+html body .fn-mini-ring,
+html body .fn-macro-icon-bubble,
+html body .fn-nutri-home-icon {
+  background: var(--fn-ds-accent-soft) !important;
+  color: var(--fn-ds-accent-strong) !important;
+  border-color: var(--fn-ds-border) !important;
+}
+
+
+html body button:not(.fn-action-choice):not(.fn-popover-control),
+html body .fn-ui-button,
+html body .btn-primary,
+html body .journal-add-btn,
+html body .food-source-chip,
+html body .food-meal-chip,
+html body .journal-date-launch,
+html body .journal-day-nav {
+  border-radius: 999px !important;
+  border: 1px solid var(--fn-ds-border) !important;
+  background: var(--fn-ds-surface) !important;
+  color: var(--fn-ds-text-soft) !important;
+  box-shadow: none !important;
+}
+
+html body .btn-primary,
+html body .fn-ui-button-primary,
+html body .journal-add-btn,
+html body .food-meal-chip.active,
+html body .food-source-chip.active {
+  font-weight: var(--fn-ds-w-bold) !important;
+}
+
+html body input,
+html body select,
+html body textarea,
+html body .db-search-input,
+html body .db-qty-input,
+html body .fn-ui-field input,
+html body .fn-ui-field select,
+html body .fn-ui-field textarea {
+  background: var(--fn-ds-surface) !important;
+  color: var(--fn-ds-text) !important;
+  border: 1px solid var(--fn-ds-border) !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+}
+
+
+html body #page-journal .journal-hero {
+  width: 100% !important;
+  max-width: none !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+html body #page-journal .journal-day-row-carousel,
+html body #page-sport .journal-day-row-carousel {
+  background: var(--fn-ds-surface) !important;
+  border: 1px solid var(--fn-ds-border) !important;
+  border-radius: 16px !important;
+}
+
+html body #page-journal .journal-floating-macro-card,
+html body #page-journal .fn-home-nutrition-panel {
+  background: var(--fn-ds-surface) !important;
+  border: 1px solid var(--fn-ds-border) !important;
+  border-radius: 16px !important;
+}
+
+html body #page-sport .fn-ui-page > .fn-ui-panel:first-child {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+}
+
+html body #page-sport #sport-card {
+  margin-top: 16px !important;
+  background: var(--fn-ds-surface) !important;
+}
+
+
+html body .stats-commercial-grid,
+html body .fn-ui-feature-grid,
+html body .fn-ui-form-grid-2,
+html body .fn-ui-form-grid-3,
+html body .fn-ui-form-grid-4 {
+  max-width: 100% !important;
+}
+
+
+html body table,
+html body thead,
+html body tbody,
+html body tr,
+html body th,
+html body td,
+html body .fn-ui-table {
+  background-color: transparent !important;
+  color: var(--fn-ds-text) !important;
+  border-color: var(--fn-ds-border) !important;
+}
+
+
+@media (max-width: 820px) {
+  html body .main-wrap {
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+  }
+
+  html body .main-wrap > .page,
+  html body #page-journal,
+  html body #page-sport,
+  html body #page-historique,
+  html body #page-stats,
+  html body #page-objectif,
+  html body #page-recap,
+  html body #page-ia,
+  html body #page-bases,
+  html body #page-donnees,
+  html body #page-profil,
+  html body #page-onboarding {
+    width: 100% !important;
+    max-width: 100% !important;
+    padding-top: 18px !important;
+  }
+
+  html body .main-wrap > .page > .fn-ui-page,
+  html body .main-wrap > .page > .fn-ui-page-narrow,
+  html body .main-wrap > .page > .fn-ui-stack {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+}
+
+
+
+
+
+html body aside.sidebar#sidebar {
+  position: sticky !important;
+  top: 0;
+  z-index: 1000 !important;
+  width: 100% !important;
+  min-height: 64px !important;
+  height: 64px !important;
+  max-height: 64px !important;
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr) auto !important;
+  grid-template-areas: "brand nav user";
+  align-items: center !important;
+  justify-items: stretch;
+  gap: 14px !important;
+  padding: 0 clamp(16px, 2vw, 28px) !important;
+  overflow: hidden !important;
+  background: var(--fn-ds-header, var(--fn-v3-header, rgba(255,255,255,.88))) !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--fn-ds-border) !important;
+  box-shadow: none !important;
+  backdrop-filter: blur(18px) !important;
+}
+
+html body aside.sidebar#sidebar .sb-header {
+  grid-area: brand;
+  align-self: center;
+  justify-self: start;
+  width: auto !important;
+  min-width: max-content !important;
+  height: auto !important;
+  display: flex !important;
+  align-items: center !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+html body aside.sidebar#sidebar .sb-nav {
+  grid-area: nav;
+  align-self: center;
+  justify-self: stretch;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 40px !important;
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 6px !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  padding: 0 4px !important;
+  margin: 0 !important;
+  scrollbar-width: none;
+}
+
+html body aside.sidebar#sidebar .sb-nav::-webkit-scrollbar {
+  display: none;
+}
+
+html body aside.sidebar#sidebar .sb-footer {
+  grid-area: user;
+  align-self: center;
+  justify-self: end;
+  width: auto !important;
+  min-width: max-content !important;
+  height: auto !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+html body aside.sidebar#sidebar .sb-nav > .sb-item,
+html body aside.sidebar#sidebar .sb-nav > .sb-item:nth-of-type(n),
+html body aside.sidebar#sidebar .sb-nav > .sb-item:nth-of-type(n+5) {
+  display: inline-flex !important;
+  flex: 0 0 auto;
+  visibility: visible;
+  opacity: 1 !important;
+  width: auto !important;
+  min-width: auto;
+  height: 32px !important;
+  min-height: 32px !important;
+  max-height: 32px !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0 10px !important;
+  border-radius: 999px !important;
+  white-space: nowrap;
+  font-size: 11.5px !important;
+  font-weight: var(--fn-ds-w-semibold) !important;
+  line-height: 1;
+}
+
+html body #page-journal .journal-floating-macro-card,
+html body #page-journal .fn-home-nutrition-panel,
+html body #page-journal .journal-main-card,
+html body #page-journal .journal-section-card,
+html body #page-journal .journal-foods-block,
+html body #page-journal .journal-meals-card,
+html body #page-journal .journal-extra-grid {
+  width: 100% !important;
+  max-width: none !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}
+
+
+html body #page-journal .fn-home-nutrition-layout,
+html body #page-journal .journal-card-head,
+html body #page-journal .food-add-panel,
+html body #page-sport .fn-ui-panel,
+html body #page-profil .fn-ui-panel,
+html body #page-stats .fn-ui-panel,
+html body #page-bases .fn-ui-panel {
+  max-width: 100% !important;
+}
+
+
+html body #page-sport,
+html body #page-profil,
+html body #page-stats,
+html body #page-bases,
+html body #page-donnees,
+html body #page-objectif,
+html body #page-ia,
+html body #page-recap {
+  background: transparent !important;
+  color: var(--fn-ds-text) !important;
+}
+
+html body #page-sport *,
+html body #page-profil *,
+html body #page-stats *,
+html body #page-bases *,
+html body #page-donnees *,
+html body #page-objectif *,
+html body #page-ia *,
+html body #page-recap * {
+  border-color: var(--fn-ds-border);
+}
+
+@media (max-width: 820px) {
+  html body aside.sidebar#sidebar {
+    height: 58px !important;
+    min-height: 58px !important;
+    max-height: 58px !important;
+    grid-template-columns: auto minmax(0, 1fr) auto !important;
+    grid-template-areas: "brand nav user";
+    gap: 8px !important;
+    padding: 8px 10px !important;
+  }
+
+  html body aside.sidebar#sidebar .sb-logo-text {
+    display: none !important;
+  }
+
+  html body aside.sidebar#sidebar .sb-nav {
+    height: 40px !important;
+    justify-content: flex-start !important;
+    overflow-x: auto !important;
+  }
+
+  html body aside.sidebar#sidebar #sb-prenom {
+    display: none !important;
+  }
+
+}
+
+
+
+
+html body #page-objectif.objectif-page {
+  display: none;
+}
+html body #page-objectif.objectif-page.active {
+  display: block !important;
+  width: min(100%, var(--fn-ds-content-width)) !important;
+  max-width: var(--fn-ds-content-width) !important;
+  margin-inline: auto !important;
+  padding-top: 30px !important;
+  background: transparent !important;
+  color: var(--fn-ds-text) !important;
+}
+html body #page-objectif.objectif-page > .profile-summary-main,
+html body #page-objectif.objectif-page > .objectif-method-card,
+html body #page-objectif.objectif-page > .stats-commercial-grid,
+html body #page-objectif.objectif-page > #objectif-programme,
+html body #page-objectif.objectif-page > .card {
+  width: 100% !important;
+  max-width: none !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  margin-bottom: 16px !important;
+}
+html body #page-objectif.objectif-page > .profile-summary-main,
+html body #page-objectif.objectif-page > .objectif-method-card,
+html body #page-objectif.objectif-page > #objectif-programme,
+html body #page-objectif.objectif-page .fn-ui-calc-box,
+html body #page-objectif.objectif-page .objectif-method-box,
+html body #page-objectif.objectif-page .fn-ui-phase-pool,
+html body #page-objectif.objectif-page .fn-ui-phase-timeline,
+html body #page-objectif.objectif-page .fn-ui-note,
+html body #page-objectif.objectif-page .fn-ui-empty {
+  background: var(--fn-ds-surface) !important;
+  color: var(--fn-ds-text) !important;
+  border: 1px solid var(--fn-ds-border) !important;
+  border-radius: var(--fn-ds-radius-lg) !important;
+  box-shadow: none !important;
+}
+html body #page-objectif.objectif-page .stats-commercial-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 16px !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+html body #page-objectif.objectif-page .objectif-method-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 12px !important;
+}
+html body #page-objectif.objectif-page .fn-ui-calc-box,
+html body #page-objectif.objectif-page .objectif-method-box,
+html body #page-objectif.objectif-page .stats-commercial-card {
+  padding: 18px !important;
+}
+html body #page-objectif.objectif-page .fn-ui-section-label,
+html body #page-objectif.objectif-page .objectif-method-title,
+html body #page-objectif.objectif-page .objectif-method-summary-text {
+  color: var(--fn-ds-muted) !important;
+}
+html body #page-objectif.objectif-page .card-title,
+html body #page-objectif.objectif-page .fn-section-title,
+html body #page-objectif.objectif-page .objectif-method-title b,
+html body #page-objectif.objectif-page .stats-commercial-card b {
+  color: var(--fn-ds-text) !important;
+}
+html body #page-objectif.objectif-page table,
+html body #page-objectif.objectif-page .fn-ui-table,
+html body #page-objectif.objectif-page .objectif-rules-table {
+  width: 100% !important;
+  background: var(--fn-ds-surface) !important;
+  color: var(--fn-ds-text) !important;
+  border-color: var(--fn-ds-border) !important;
+}

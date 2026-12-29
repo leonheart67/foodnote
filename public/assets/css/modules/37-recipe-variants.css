@@ -1,0 +1,19 @@
+/*
+ * FoodNote — variantes de recettes
+ * Rôle : présentation du sélecteur de variantes et du choix au moment d'ajouter au journal.
+ * Ne doit pas gérer : le stockage, les calculs nutritionnels ou la logique d'édition.
+ */
+#page-recettes .recipe-variants-box{margin:4px 0 12px;padding:12px;border:1px solid var(--fn-ds-border,rgba(97,74,46,.14));border-radius:14px;background:color-mix(in srgb,var(--fn-ds-surface-soft,#f3eadf) 72%,transparent)}
+#page-recettes .recipe-variants-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#page-recettes .recipe-variants-head>div:first-child{display:flex;align-items:center;gap:8px}.recipe-variants-head strong{font-size:13px}.recipe-variants-head span{font-size:11px;color:var(--fn-ds-muted,#8b8172)}
+#page-recettes .recipe-variants-actions{display:flex;gap:6px;flex-wrap:wrap}#page-recettes .recipe-variants-actions .rcp-btn{padding:6px 10px;font-size:11px}
+#page-recettes .recipe-variant-delete{color:#b4452f!important}#page-recettes .recipe-variant-delete:disabled,#page-recettes .recipe-variants-actions button:disabled{opacity:.45;cursor:not-allowed}
+#page-recettes .recipe-variant-tabs{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+#page-recettes .recipe-variant-tab{display:inline-flex;align-items:center;gap:6px;padding:7px 11px;font:inherit;font-size:12px;font-weight:750;cursor:pointer}
+#page-recettes .recipe-variant-tab b{color:#c9932e;font-size:12px}.recipe-variant-help{margin-top:8px;font-size:11px;line-height:1.4;color:var(--fn-ds-muted,#8b8172)}
+#page-recettes .recipe-card-variant-select{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:8px;font-size:11px;color:var(--text4)}
+#page-recettes .recipe-card-variant-select select{min-width:135px;max-width:100%;padding:5px 8px;border-radius:8px;border:1px solid var(--border2);background:var(--bg2);color:var(--text)}
+.recipe-variant-picker{position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.48);display:grid;place-items:center;padding:18px}.recipe-variant-picker-card{width:min(480px,100%);max-height:min(680px,90vh);overflow:auto;background:var(--fn-ds-surface,#fffdf8);color:var(--text);border:1px solid var(--border2);border-radius:18px;padding:18px;box-shadow:0 22px 70px rgba(0,0,0,.28)}
+.recipe-variant-picker-title{font-size:18px;font-weight:850}.recipe-variant-picker-sub{font-size:12px;color:var(--text3);margin-top:3px}.recipe-variant-picker-list{display:grid;gap:8px;margin:14px 0}.recipe-variant-picker-list button{display:grid;grid-template-columns:1fr auto;gap:3px 8px;text-align:left;border:1px solid var(--border2);border-radius:13px;padding:11px;background:var(--bg2);color:var(--text);cursor:pointer}.recipe-variant-picker-list button:hover{border-color:var(--green)}
+.recipe-variant-picker-list button b{font-size:13px}.recipe-variant-picker-list button span{font-size:10px;color:#c9932e;font-weight:800}.recipe-variant-picker-list button small{grid-column:1/-1;color:var(--text4);font-size:11px}.recipe-variant-picker-cancel{width:100%}
+@media(max-width:700px){#page-recettes .recipe-variants-actions{width:100%}#page-recettes .recipe-variants-actions .rcp-btn{flex:1;min-width:120px}.recipe-variant-picker{padding:10px;align-items:end}.recipe-variant-picker-card{border-radius:18px 18px 12px 12px}}

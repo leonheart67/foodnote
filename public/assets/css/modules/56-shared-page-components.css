@@ -1,0 +1,200 @@
+/*
+ * FoodNote — composants partagés de pages
+ * Rôle : Gérer les composants transverses qui ne sont pas rattachés à une seule page métier.
+ * Gère : popovers ancrés Journal (+ et Fréquents/Hier), choix d’action partagés Capture/Journal.
+ * Ne doit pas gérer : la logique d’ancrage, les contenus métier internes ou les corrections ponctuelles.
+ */
+
+@keyframes fnFadeUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/*
+ * Popover ancré partagé
+ * Rôle : fournir un shell visuel unique aux popovers attachés aux actions d'un repas.
+ * Les modules métier gardent seulement leur contenu interne (grille d'actions ou liste d'aliments).
+ */
+@keyframes fnAnchoredPopoverIn {
+  from { transform: translateY(7px) scale(.975); opacity: 0; }
+  to   { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+.fn-anchored-popover {
+  --fn-popover-arrow-x: 50%;
+  position: fixed;
+  z-index: 2147483600;
+  display: flex;
+  flex-direction: column;
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  max-height: min(var(--fn-popover-max-height, calc(100dvh - 24px)), calc(100dvh - 24px));
+  padding: 12px;
+  overflow: visible;
+  border: 1px solid var(--fn-ds-border);
+  border-radius: 22px;
+  background: var(--fn-ds-surface);
+  color: var(--fn-ds-text);
+  box-shadow: 0 22px 60px rgba(46, 40, 30, .22);
+  animation: fnAnchoredPopoverIn .16s cubic-bezier(.2,.85,.25,1.15);
+}
+
+.fn-anchored-popover__pointer {
+  position: absolute;
+  left: var(--fn-popover-arrow-x);
+  width: 16px;
+  height: 16px;
+  z-index: 0;
+  background: var(--fn-ds-surface);
+  border-left: 1px solid var(--fn-ds-border);
+  border-top: 1px solid var(--fn-ds-border);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.fn-anchored-popover[data-placement="below"] .fn-anchored-popover__pointer { top: -8px; }
+.fn-anchored-popover[data-placement="above"] .fn-anchored-popover__pointer {
+  bottom: -8px;
+  transform: translateX(-50%) rotate(225deg);
+}
+
+.fn-anchored-popover__head,
+.fn-anchored-popover__body {
+  position: relative;
+  z-index: 1;
+}
+
+.fn-anchored-popover__head {
+  flex: 0 0 auto;
+}
+
+.fn-anchored-popover__body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.fn-anchored-popover__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 2px 11px;
+}
+
+.fn-anchored-popover__title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.fn-anchored-popover__icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--fn-ds-border);
+  border-radius: 14px;
+  background: var(--fn-ds-surface-soft);
+  color: var(--fn-ds-accent-strong);
+  font-size: 18px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.fn-anchored-popover__copy {
+  min-width: 0;
+}
+
+.fn-anchored-popover__heading {
+  display: block;
+  color: var(--fn-ds-text);
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.fn-anchored-popover__subtitle {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.fn-anchored-popover__close {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 31px;
+  height: 31px;
+  padding: 0;
+  border: 1px solid var(--fn-ds-border);
+  border-radius: 50%;
+  background: var(--fn-ds-surface-soft);
+  color: var(--fn-ds-muted);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fn-anchored-popover__close:hover,
+.fn-anchored-popover__close:focus-visible {
+  border-color: var(--fn-ds-accent);
+  background: var(--fn-ds-surface-muted);
+  color: var(--fn-ds-text);
+  outline: none;
+}
+
+@media (max-width: 520px) {
+  .fn-anchored-popover {
+    width: auto;
+    max-width: none;
+    left: 10px;
+    right: 10px;
+    top: auto;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    max-height: min(78dvh, calc(100dvh - 20px));
+    padding: 13px;
+    border-radius: 24px;
+  }
+  .fn-anchored-popover__pointer { display: none; }
+}
+
+/*
+ * Choix d’action partagé
+ * Rôle : fournir une apparence unique aux méthodes d’ajout du popup Journal
+ * et de l’accueil Capture alimentaire.
+ * Ne doit pas gérer : la taille/position des popups ni la logique de capture.
+ */
+.capture-panel {
+  background: var(--fn-ds-surface);
+  color: var(--fn-ds-text);
+  border: 1px solid var(--fn-ds-border);
+  box-shadow: 0 22px 60px rgba(46, 40, 30, .22);
+}
+
+.fn-action-choice {
+  border-radius: 17px;
+  border: 1px solid var(--fn-ds-border);
+  background: var(--fn-ds-surface-soft);
+  color: var(--fn-ds-text);
+}
+
+.fn-action-choice:hover,
+.fn-action-choice:focus-visible {
+  background: var(--fn-ds-surface-muted);
+  border-color: var(--fn-ds-accent);
+  outline: none;
+}
+
+.fn-action-choice > span {
+  background: var(--fn-ds-surface);
+  border: 1px solid var(--fn-ds-border);
+}
+
+.fn-action-choice b,
+.fn-action-choice strong {
+  color: var(--fn-ds-text);
+}

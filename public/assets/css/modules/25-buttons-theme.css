@@ -1,0 +1,31 @@
+/*
+ * FoodNote — thème global des boutons.
+ * Rôle : Conserver la couche de thème historique commune aux boutons, boutons icône, actions rondes et variantes primaire/danger.
+ * Ne doit pas gérer : la géométrie propre à une page, les boutons métier spécifiques (capture, recettes, journal),
+ * les contrôles des popovers ancrés (.fn-popover-control), les liens ou la logique JavaScript.
+ *
+ * Migration : les déclarations ci-dessous sont extraites sans modification de 55-global-elements-theme.css.
+ * Leur position dans app.css préserve exactement l’ordre de cascade validé avant cette étape.
+ */
+
+button:not(.fn-action-choice):not(.fn-popover-control),
+.btn,
+.icon-btn,
+.round-btn,
+.food-action-btn {
+  color: var(--text) !important;
+  border-color: var(--border2) !important;
+}
+
+button:not(.fn-action-choice):not(.fn-popover-control):hover,
+.btn:hover,
+.icon-btn:hover,
+.round-btn:hover,
+.food-action-btn:hover {
+  background: var(--bg3) !important;
+}
+
+.btn-danger,
+.food-action-delete {
+  color: var(--red) !important;
+}

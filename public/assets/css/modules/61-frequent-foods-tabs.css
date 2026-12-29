@@ -1,0 +1,40 @@
+/*
+ * FoodNote — onglets Fréquents / Hier
+ * Rôle : navigation interne du popover Fréquents/Hier.
+ * Ne doit pas gérer : le shell du popover, son positionnement ou les cartes d'aliments.
+ */
+
+#fn-freq-bubble .fn-freq-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+#fn-freq-bubble .fn-freq-tab {
+  flex: 1;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--fn-ds-border, rgba(97,74,46,.2));
+  border-radius: 17px;
+  background: var(--fn-ds-surface-soft, #f3eadf);
+  color: var(--fn-ds-text-soft, #5b5b51);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#fn-freq-bubble .fn-freq-tab:hover,
+#fn-freq-bubble .fn-freq-tab:focus-visible {
+  border-color: var(--fn-ds-accent, #3f7a57);
+  background: var(--fn-ds-surface-muted, #eadfce);
+  outline: none;
+}
+
+#fn-freq-bubble .fn-freq-tab.is-active {
+  background: var(--fn-ds-accent-soft, #e1efe2);
+  border-color: var(--fn-ds-accent, #3f7a57);
+  color: var(--fn-ds-accent-strong, #2e5d42);
+}

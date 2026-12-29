@@ -1,0 +1,543 @@
+/*
+ * FoodNote — thème et surfaces
+ * Rôle : Définir les couleurs de surface, accents visuels et variations clair/sombre conservées dans le rendu validé.
+ * Ne doit pas gérer : un laboratoire de thème runtime ou des expérimentations temporaires.
+ */
+
+:root {
+  --fn-energy-green: #d08a3e;
+  --fn-energy-mint: #58d5b2;
+  --fn-energy-orange: #5b8caf;
+  --fn-energy-coral: #ff7d6e;
+  --fn-energy-pink: #d77ac8;
+  --fn-energy-blue: #c15f57;
+  --fn-energy-violet: #9d8cff;
+  --fn-energy-yellow: #c79a3f;
+  --fn-energy-glow-strong: 0 18px 46px color-mix(in srgb, var(--fn-energy-orange) 18%, transparent);
+  --fn-energy-glow-soft: 0 14px 34px color-mix(in srgb, var(--fn-energy-green) 12%, transparent);
+}
+
+body[data-theme="light"] {
+  --fn-energy-page-1: #fff8ed;
+  --fn-energy-page-2: #eef8ef;
+  --fn-energy-page-3: #f4f1ff;
+  --fn-energy-card-tint: rgba(255,255,255,.80);
+  --fn-energy-border: rgba(95, 68, 42, .13);
+  --fn-energy-logo-bg: #fff4de;
+  --fn-energy-logo-ring: rgba(255, 177, 95, .42);
+}
+
+body:not([data-theme="light"]),
+body.dark,
+body[data-theme="dark"] {
+  --fn-energy-page-1: #201911;
+  --fn-energy-page-2: #10251b;
+  --fn-energy-page-3: #181d35;
+  --fn-energy-card-tint: rgba(37,45,38,.74);
+  --fn-energy-border: rgba(255, 197, 123, .16);
+  --fn-energy-logo-bg: rgba(255,177,95,.14);
+  --fn-energy-logo-ring: rgba(255, 126, 99, .32);
+}
+body {
+  background:
+    radial-gradient(circle at 8% -8%, color-mix(in srgb, var(--fn-energy-orange) 26%, transparent) 0, transparent 31vw),
+    radial-gradient(circle at 92% 3%, color-mix(in srgb, var(--fn-energy-pink) 18%, transparent) 0, transparent 28vw),
+    radial-gradient(circle at 52% 22%, color-mix(in srgb, var(--fn-energy-green) 13%, transparent) 0, transparent 34vw),
+    linear-gradient(145deg, color-mix(in srgb, var(--bg) 82%, var(--fn-energy-page-1) 18%), color-mix(in srgb, var(--bg) 86%, var(--fn-energy-page-2) 14%) 48%, color-mix(in srgb, var(--bg) 90%, var(--fn-energy-page-3) 10%)) !important;
+}
+body[data-theme="light"] {
+  background:
+    radial-gradient(circle at 9% -8%, rgba(255, 194, 116, .72) 0, transparent 31vw),
+    radial-gradient(circle at 92% 3%, rgba(215, 122, 200, .28) 0, transparent 28vw),
+    radial-gradient(circle at 55% 16%, rgba(116, 201, 132, .42) 0, transparent 34vw),
+    linear-gradient(145deg, var(--fn-ds-surface) 0%, var(--fn-ds-accent-soft) 46%, #f6f1ff 100%) !important;
+}
+
+
+.app-header {
+  border-bottom: 1px solid color-mix(in srgb, var(--fn-energy-orange) 13%, transparent) !important;
+}
+.sb-logo-icon,
+.fn-page-title-icon {
+  position: relative !important;
+  border: 1px solid color-mix(in srgb, var(--fn-energy-orange) 40%, var(--border2)) !important;
+}
+.sb-logo-icon img { filter: saturate(1.18) contrast(1.04) !important; }
+.app-title,
+.sb-logo-name {
+  background: linear-gradient(90deg, var(--text), color-mix(in srgb, var(--fn-energy-orange) 48%, var(--text)) 44%, color-mix(in srgb, var(--fn-energy-pink) 36%, var(--text))) !important;
+  background-clip: text !important;
+}
+
+
+.card,
+.macro-ref,
+.stats-panel,
+.data-card,
+.sport-box,
+.journal-meals-card,
+.journal-section-card,
+.journal-tile-card,
+.food-add-panel,
+.food-current-meal-card,
+.ocr-panel,
+.barcode-result,
+.recipe-ai-result,
+.fn-ui-surface,
+.fn-ui-panel,
+.fn-ui-card,
+.recap-card,
+.recap-smart-card,
+.stats-card,
+.stats-mini-card,
+.data-summary-card,
+.unit-weight-row,
+.anomaly-row {
+  border-color: color-mix(in srgb, var(--fn-energy-border) 70%, var(--calm-line) 30%) !important;
+  background:
+    radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--fn-energy-orange) 9%, transparent) 0, transparent 48%),
+    linear-gradient(145deg, color-mix(in srgb, var(--calm-surface) 82%, var(--fn-energy-card-tint) 18%), color-mix(in srgb, var(--calm-surface) 88%, var(--fn-energy-green) 4%)) !important;
+  box-shadow: 0 14px 34px rgba(0,0,0,.12), inset 0 1px 0 rgba(255,255,255,.045) !important;
+}
+button:hover,
+.fn-ui-button:hover {
+  border-color: color-mix(in srgb, var(--fn-energy-orange) 22%, var(--border2)) !important;
+}
+.sb-item:hover,
+.sb-sub-item:hover {
+  background: color-mix(in srgb, var(--fn-energy-orange) 8%, var(--bg2)) !important;
+}
+
+
+.journal-hero {
+  background:
+    radial-gradient(circle at 12% 2%, color-mix(in srgb, var(--fn-energy-green) 30%, transparent) 0, transparent 260px),
+    radial-gradient(circle at 92% 0%, color-mix(in srgb, var(--fn-energy-orange) 26%, transparent) 0, transparent 280px),
+    radial-gradient(circle at 62% 85%, color-mix(in srgb, var(--fn-energy-pink) 12%, transparent) 0, transparent 270px),
+    linear-gradient(135deg, color-mix(in srgb, var(--bg2) 78%, var(--fn-energy-page-1) 22%), color-mix(in srgb, var(--bg2) 80%, var(--fn-energy-page-2) 20%)) !important;
+  border-color: color-mix(in srgb, var(--fn-energy-orange) 21%, var(--green) 18%) !important;
+}
+.journal-main-macros .macro-cell {
+  background:
+    radial-gradient(circle at 94% 0%, color-mix(in srgb, var(--macro-accent, var(--green)) 19%, transparent) 0, transparent 62%),
+    linear-gradient(145deg, color-mix(in srgb, var(--bg2) 77%, transparent), color-mix(in srgb, var(--macro-accent, var(--green)) 7%, var(--bg2))) !important;
+}
+.journal-main-macros .macro-cell-kcal { --macro-accent: var(--fn-energy-green); }
+.journal-main-macros .macro-cell-kcal::after { background: linear-gradient(90deg, var(--fn-energy-green), var(--fn-energy-mint)) !important; }
+.journal-main-macros .macro-cell-prot::after { background: linear-gradient(90deg, var(--fn-energy-blue), var(--fn-energy-violet)) !important; }
+.journal-main-macros .macro-cell-gluc::after { background: linear-gradient(90deg, var(--fn-energy-orange), var(--fn-energy-coral)) !important; }
+.journal-main-macros .macro-cell-lip::after { background: linear-gradient(90deg, var(--fn-energy-yellow), var(--fn-energy-orange)) !important; }
+.meal-group {
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--bg2) 64%, transparent), color-mix(in srgb, var(--fn-energy-green) 4%, transparent)) !important;
+}
+.meal-group-head {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--fn-energy-green) 7%, transparent), color-mix(in srgb, var(--fn-energy-orange) 5%, transparent)) !important;
+}
+
+
+#page-objectif.objectif-page {
+  position: relative !important;
+}
+#page-objectif .profile-summary-main {
+  position: relative !important;
+  overflow: hidden !important;
+  min-height: 164px !important;
+  border-radius: 34px !important;
+  border-color: color-mix(in srgb, var(--fn-energy-orange) 28%, var(--green) 18%) !important;
+  background:
+    radial-gradient(circle at 16% 12%, color-mix(in srgb, var(--fn-energy-green) 34%, transparent) 0, transparent 250px),
+    radial-gradient(circle at 92% 0%, color-mix(in srgb, var(--fn-energy-orange) 32%, transparent) 0, transparent 260px),
+    radial-gradient(circle at 70% 96%, color-mix(in srgb, var(--fn-energy-pink) 16%, transparent) 0, transparent 230px),
+    linear-gradient(135deg, color-mix(in srgb, var(--bg2) 74%, var(--fn-energy-page-2) 26%), color-mix(in srgb, var(--bg2) 78%, var(--fn-energy-page-1) 22%)) !important;
+  box-shadow: var(--fn-energy-glow-strong), var(--calm-shadow-soft) !important;
+}
+#page-objectif .profile-summary-main::after {
+  content: "" !important;
+  position: absolute !important;
+  right: -42px !important;
+  top: -42px !important;
+  width: 172px !important;
+  height: 172px !important;
+  border-radius: 999px !important;
+  background:
+    conic-gradient(from 210deg, color-mix(in srgb, var(--fn-energy-green) 64%, transparent), color-mix(in srgb, var(--fn-energy-orange) 70%, transparent), color-mix(in srgb, var(--fn-energy-pink) 55%, transparent), color-mix(in srgb, var(--fn-energy-green) 64%, transparent));
+  opacity: .28 !important;
+  filter: blur(.2px) !important;
+  pointer-events: none !important;
+}
+#page-objectif .profile-chip {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  width: fit-content !important;
+  padding: 7px 12px !important;
+  border-radius: 999px !important;
+  font-size: 12px !important;
+  font-weight: var(--fn-ds-w-heavy) !important;
+  color: color-mix(in srgb, var(--text) 84%, var(--fn-energy-orange) 16%) !important;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--fn-energy-orange) 22%, var(--bg2)), color-mix(in srgb, var(--fn-energy-green) 12%, var(--bg2))) !important;
+  border: 1px solid color-mix(in srgb, var(--fn-energy-orange) 32%, var(--border2)) !important;
+}
+#page-objectif .profile-name {
+  margin-top: 10px !important;
+  font-size: clamp(30px, 4.2vw, 52px) !important;
+  line-height: .96 !important;
+  letter-spacing: -.07em !important;
+  font-weight: var(--fn-ds-w-heavy) !important;
+  background: linear-gradient(90deg, var(--text), color-mix(in srgb, var(--fn-energy-green) 40%, var(--text)), color-mix(in srgb, var(--fn-energy-orange) 48%, var(--text))) !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+}
+#page-objectif .profile-muted { max-width: 62ch !important; color: var(--text2) !important; }
+#page-objectif .objectif-method-card,
+#page-objectif .stats-commercial-card {
+  position: relative !important;
+  overflow: hidden !important;
+  border-color: color-mix(in srgb, var(--fn-energy-orange) 17%, var(--calm-line)) !important;
+}
+#page-objectif .objectif-method-card::before,
+#page-objectif .stats-commercial-card::before {
+  content: "" !important;
+  position: absolute !important;
+  left: 18px !important;
+  right: 18px !important;
+  top: 0 !important;
+  height: 3px !important;
+  border-radius: 999px !important;
+  background: linear-gradient(90deg, var(--fn-energy-green), var(--fn-energy-orange), var(--fn-energy-pink)) !important;
+  opacity: .72 !important;
+  pointer-events: none !important;
+}
+#page-objectif .objectif-method-box,
+#page-objectif .fn-ui-calc-box,
+#page-objectif .fn-ui-phase-step,
+#page-objectif .fn-ui-phase-zone,
+#page-objectif .fn-ui-row {
+  border-color: color-mix(in srgb, var(--phase-color, var(--fn-energy-green)) 22%, var(--border2)) !important;
+  background:
+    radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--phase-color, var(--fn-energy-orange)) 12%, transparent) 0, transparent 56%),
+    linear-gradient(145deg, color-mix(in srgb, var(--bg2) 76%, transparent), color-mix(in srgb, var(--phase-color, var(--fn-energy-green)) 6%, var(--bg2))) !important;
+}
+#page-objectif .stats-commercial-grid { gap: 14px !important; }
+
+
+#foodnote-mobile-nav-shell {
+  --fn-nav-warm: var(--fn-energy-orange);
+  --fn-nav-coral: var(--fn-energy-coral);
+  --fn-nav-coral-2: #ffa172;
+  --fn-nav-magenta: var(--fn-energy-pink);
+}
+.fn-mobile-nav-bar {
+  background:
+    radial-gradient(circle at 50% -14%, color-mix(in srgb, var(--fn-energy-orange) 46%, transparent), transparent 50%),
+    radial-gradient(circle at 14% 8%, color-mix(in srgb, var(--fn-energy-pink) 14%, transparent), transparent 38%),
+    linear-gradient(180deg, color-mix(in srgb, var(--fn-nav-surface) 72%, var(--fn-energy-page-1) 28%), color-mix(in srgb, var(--fn-nav-surface-2) 78%, var(--fn-energy-orange) 8%)) !important;
+  border-color: color-mix(in srgb, var(--fn-energy-orange) 42%, var(--border2)) !important;
+  box-shadow: 0 20px 52px rgba(0,0,0,.34), 0 -5px 24px color-mix(in srgb, var(--fn-energy-orange) 18%, transparent), inset 0 1px 0 rgba(255,255,255,.16) !important;
+}
+.fn-mobile-action-bubble,
+.fn-mobile-bilan-sheet {
+  border-color: color-mix(in srgb, var(--fn-energy-orange) 24%, var(--border2)) !important;
+  background:
+    radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--fn-energy-orange) 17%, transparent), transparent 50%),
+    linear-gradient(145deg, color-mix(in srgb, var(--bg2) 84%, var(--fn-energy-page-1) 16%), color-mix(in srgb, var(--bg2) 88%, var(--fn-energy-page-2) 12%)) !important;
+}
+
+@media (max-width: 700px) {
+  body {
+    background:
+      radial-gradient(circle at 8% -4%, color-mix(in srgb, var(--fn-energy-orange) 25%, transparent) 0, transparent 54vw),
+      radial-gradient(circle at 96% 0%, color-mix(in srgb, var(--fn-energy-pink) 18%, transparent) 0, transparent 48vw),
+      linear-gradient(160deg, color-mix(in srgb, var(--bg) 84%, var(--fn-energy-page-1) 16%), color-mix(in srgb, var(--bg) 88%, var(--fn-energy-page-2) 12%)) !important;
+  }
+  #page-objectif .profile-summary-main { min-height: 142px !important; border-radius: 28px !important; }
+  #page-objectif .profile-name { font-size: 34px !important; }
+}
+
+body {
+  background:
+    radial-gradient(circle at 8% -10%, color-mix(in srgb, var(--fn-energy-orange) 14%, transparent) 0, transparent 28vw),
+    radial-gradient(circle at 92% 0%, color-mix(in srgb, var(--fn-energy-pink) 8%, transparent) 0, transparent 26vw),
+    radial-gradient(circle at 54% 18%, color-mix(in srgb, var(--fn-energy-green) 7%, transparent) 0, transparent 32vw),
+    linear-gradient(145deg, color-mix(in srgb, var(--bg) 92%, var(--fn-energy-page-1) 8%), color-mix(in srgb, var(--bg) 94%, var(--fn-energy-page-2) 6%) 52%, color-mix(in srgb, var(--bg) 96%, var(--fn-energy-page-3) 4%)) !important;
+}
+body[data-theme="light"] {
+  background:
+    radial-gradient(circle at 9% -10%, rgba(255, 194, 116, .32) 0, transparent 29vw),
+    radial-gradient(circle at 94% 0%, rgba(215, 122, 200, .13) 0, transparent 26vw),
+    radial-gradient(circle at 55% 16%, rgba(116, 201, 132, .20) 0, transparent 32vw),
+    linear-gradient(145deg, var(--fn-ds-surface) 0%, var(--fn-ds-surface-soft) 48%, #f8f5ff 100%) !important;
+}
+@media (max-width: 700px) {
+  body {
+    background:
+      radial-gradient(circle at 8% -6%, color-mix(in srgb, var(--fn-energy-orange) 13%, transparent) 0, transparent 52vw),
+      radial-gradient(circle at 96% 0%, color-mix(in srgb, var(--fn-energy-pink) 8%, transparent) 0, transparent 46vw),
+      linear-gradient(160deg, color-mix(in srgb, var(--bg) 92%, var(--fn-energy-page-1) 8%), color-mix(in srgb, var(--bg) 94%, var(--fn-energy-page-2) 6%)) !important;
+  }
+}
+
+
+#page-journal .fn-orbit-kicker {
+  display: inline-block !important;
+  padding-left: 2px !important;
+  margin-left: 0 !important;
+  overflow: visible !important;
+}
+
+
+#page-journal .fn-orbit-nutrition-card {
+  background:
+    radial-gradient(circle at 12% 0%, color-mix(in srgb, var(--fn-energy-green) 15%, transparent), transparent 38%),
+    radial-gradient(circle at 90% 0%, color-mix(in srgb, var(--fn-energy-orange) 14%, transparent), transparent 40%),
+    linear-gradient(145deg, color-mix(in srgb, var(--calm-surface) 86%, var(--fn-energy-card-tint) 14%), color-mix(in srgb, var(--calm-surface) 92%, var(--fn-energy-green) 4%)) !important;
+}
+#page-journal .fn-calorie-ring-visual::after {
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  font-size: 17px;
+}
+@media (max-width: 390px) {
+  #page-journal .fn-calorie-ring-visual::after { width: 30px; height: 30px; font-size: 15px; }
+}
+
+
+#page-journal .fn-orbit-status-over,
+#page-journal .fn-orbit-nutrition-card:has(.macro-cell-kcal.macro-state-over) .fn-orbit-status {
+  color: var(--fn-ds-surface) !important;
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--fn-energy-coral) 86%, #b42318 14%), color-mix(in srgb, var(--fn-energy-orange) 62%, var(--fn-energy-coral) 38%)) !important;
+  border-color: color-mix(in srgb, var(--fn-energy-coral) 62%, var(--fn-energy-orange) 38%) !important;
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--fn-energy-coral) 22%, transparent) !important;
+}
+#page-journal .fn-orbit-status-over::before,
+#page-journal .fn-orbit-nutrition-card:has(.macro-cell-kcal.macro-state-over) .fn-orbit-status::before {
+  content: "⚠️ " !important;
+}
+#page-journal .fn-orbit-status-ok::before { content: "✓ " !important; }
+
+
+#page-journal .macro-cell-prot.macro-state-ok .macro-target {
+  color: color-mix(in srgb, var(--fn-energy-green) 72%, var(--text) 28%) !important;
+  font-weight: var(--fn-ds-w-heavy) !important;
+}
+#page-journal .macro-cell-prot.macro-state-ok .macro-target::before {
+  content: "✓" !important;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px !important;
+  margin-right: 6px;
+  border-radius: 999px;
+  color: white;
+  font-size: 12px;
+  line-height: 1;
+  background: linear-gradient(135deg, var(--fn-energy-green), var(--fn-energy-mint)) !important;
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--fn-energy-green) 24%, transparent) !important;
+  vertical-align: -2px;
+}
+
+
+#page-objectif .profile-summary-main::before {
+  content: "🎯" !important;
+  position: absolute !important;
+  right: 28px !important;
+  bottom: 24px !important;
+  width: 58px !important;
+  height: 58px !important;
+  border-radius: 22px !important;
+  display: grid !important;
+  place-items: center !important;
+  font-size: 28px !important;
+  background:
+    radial-gradient(circle at 30% 20%, rgba(255,255,255,.48), transparent 45%),
+    linear-gradient(145deg, color-mix(in srgb, var(--fn-energy-orange) 62%, var(--bg2)), color-mix(in srgb, var(--fn-energy-pink) 34%, var(--green-bg))) !important;
+  border: 1px solid color-mix(in srgb, var(--fn-energy-orange) 44%, var(--border2)) !important;
+  box-shadow: 0 16px 34px color-mix(in srgb, var(--fn-energy-orange) 20%, transparent) !important;
+  z-index: 1 !important;
+  pointer-events: none !important;
+}
+#page-objectif .profile-summary-main > * { position: relative !important; z-index: 2 !important; }
+#page-objectif .objectif-method-card::before,
+#page-objectif .stats-commercial-card::before {
+  height: 5px !important;
+  left: 16px !important;
+  right: 16px !important;
+  opacity: .95 !important;
+  background: linear-gradient(90deg, var(--fn-energy-green), var(--fn-energy-mint), var(--fn-energy-orange), var(--fn-energy-pink)) !important;
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--fn-energy-orange) 18%, transparent) !important;
+}
+
+
+:root,
+body {
+  --fn-badge-gradient-spot: 38%;
+  --fn-badge-gradient-strong: 15%;
+  --fn-badge-gradient-soft: 11%;
+  --fn-badge-border-strength: 42%;
+  --fn-badge-shadow-strength: 13%;
+  --fn-badge-track-strength: 72%;
+}
+
+.journal-dashboard-badge.macro-kcal,
+.recap-badge-compact.macro-kcal,
+.fn-smart-chip.macro-kcal,
+.fn-ui-smart-badge.fn-ui-macro-kcal { --badge-accent: var(--fn-badge-kcal, var(--green)) !important; }
+.journal-dashboard-badge.macro-prot,
+.recap-badge-compact.macro-prot,
+.fn-smart-chip.macro-prot,
+.fn-ui-smart-badge.fn-ui-macro-prot { --badge-accent: var(--fn-badge-prot, var(--blue)) !important; }
+.journal-dashboard-badge.macro-gluc,
+.recap-badge-compact.macro-gluc,
+.fn-smart-chip.macro-gluc,
+.fn-ui-smart-badge.fn-ui-macro-gluc { --badge-accent: var(--fn-badge-gluc, var(--orange)) !important; }
+.journal-dashboard-badge.macro-lip,
+.recap-badge-compact.macro-lip,
+.fn-smart-chip.macro-lip,
+.fn-ui-smart-badge.fn-ui-macro-lip { --badge-accent: var(--fn-badge-lip, #c79a3f) !important; }
+.journal-dashboard-badge.is-ok,
+.recap-badge-compact.is-ok,
+.fn-smart-chip.is-ok,
+.fn-ui-smart-badge.fn-ui-is-ok { --badge-accent: var(--fn-badge-good, var(--green)) !important; }
+.journal-dashboard-badge.is-warn,
+.recap-badge-compact.is-warn,
+.fn-smart-chip.is-warn,
+.fn-ui-smart-badge.fn-ui-is-warn { --badge-accent: var(--fn-badge-warn, var(--orange)) !important; }
+
+.journal-dashboard-badge,
+.recap-badge-compact,
+.fn-smart-chip,
+.fn-ui-smart-badge {
+  background:
+    radial-gradient(circle at 96% 0%, color-mix(in srgb, var(--badge-accent, var(--green)) var(--fn-badge-gradient-spot, 38%), transparent) 0, transparent 62%),
+    radial-gradient(circle at 4% 0%, rgba(255,255,255,.18) 0, transparent 44%),
+    linear-gradient(135deg,
+      color-mix(in srgb, var(--fn-badge-surface-strong, var(--bg2)) 68%, var(--badge-accent, var(--green)) var(--fn-badge-gradient-strong, 15%)),
+      color-mix(in srgb, var(--fn-badge-surface, var(--bg2)) 76%, var(--badge-accent, var(--green)) var(--fn-badge-gradient-soft, 11%))) !important;
+  border-color: color-mix(in srgb, var(--badge-accent, var(--green)) var(--fn-badge-border-strength, 42%), var(--fn-badge-border, var(--border2))) !important;
+  box-shadow:
+    0 12px 28px color-mix(in srgb, var(--badge-accent, var(--green)) var(--fn-badge-shadow-strength, 13%), transparent),
+    inset 0 1px 0 rgba(255,255,255,.18) !important;
+}
+.journal-dashboard-track span,
+.recap-badge-track span,
+.fn-chip-progress i,
+.fn-ui-smart-progress i {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--badge-accent, var(--green)) var(--fn-badge-track-strength, 72%), #fff 6%), var(--badge-accent, var(--green))) !important;
+}
+
+
+:root {
+  --fn-home-macro-signature: var(--fn-energy-green, #d08a3e);
+  --fn-home-macro-aura-strength: 11%;
+  --fn-home-macro-category-aura-strength: 7%;
+  --fn-home-macro-icon-surface: rgba(255,255,255,.74);
+  --fn-home-icon-text: var(--fn-home-macro-value-text, var(--text, #111827));
+  --fn-home-macro-label-text: var(--text2, #3f463f);
+  --fn-home-macro-value-text: var(--text, #111827);
+  --fn-home-macro-status-text: #fffdf7;
+  --fn-home-kcal-label-text: var(--fn-home-macro-label-text);
+  --fn-home-prot-label-text: var(--fn-home-macro-label-text);
+  --fn-home-gluc-label-text: var(--fn-home-macro-label-text);
+  --fn-home-lip-label-text: var(--fn-home-macro-label-text);
+  --fn-home-kcal-value-text: var(--fn-home-macro-value-text);
+  --fn-home-prot-value-text: var(--fn-home-macro-value-text);
+  --fn-home-gluc-value-text: var(--fn-home-macro-value-text);
+  --fn-home-lip-value-text: var(--fn-home-macro-value-text);
+  --fn-home-kcal-sub-text: var(--fn-home-macro-sub-text);
+  --fn-home-prot-sub-text: var(--fn-home-macro-sub-text);
+  --fn-home-gluc-sub-text: var(--fn-home-macro-sub-text);
+  --fn-home-lip-sub-text: var(--fn-home-macro-sub-text);
+  --fn-home-status-neutral: color-mix(in srgb, var(--text3, #667066) 70%, transparent);
+  --fn-home-status-ok: var(--fn-badge-good, #d08a3e);
+  --fn-home-status-warn: var(--fn-badge-warn, #5b8caf);
+  --fn-home-status-bad: var(--red, #d96060);
+  --fn-home-status-over: var(--fn-kcal-over, var(--red, #d96060));
+  --fn-home-status-neutral-text: var(--fn-home-macro-status-text);
+  --fn-home-status-ok-text: var(--fn-home-macro-status-text);
+  --fn-home-status-warn-text: var(--fn-home-macro-status-text);
+  --fn-home-status-bad-text: var(--fn-home-macro-status-text);
+  --fn-home-status-over-text: var(--fn-home-macro-status-text);
+}
+
+#page-journal .journal-floating-macro-card.fn-orbit-nutrition-card .fn-home-macro-grid,
+#page-journal .fn-orbit-macros.fn-home-macro-grid,
+#page-journal .journal-main-macros.fn-orbit-macros.fn-home-macro-grid {
+  grid-template-areas: none;
+  align-items: stretch !important;
+}
+
+#page-journal .fn-home-macro-grid .macro-cell-kcal { --macro-color: var(--fn-macro-kcal, var(--fn-calorie-accent, var(--fn-ds-accent))) !important; --macro-label-text: var(--fn-home-kcal-label-text, var(--fn-home-macro-label-text, var(--text2))) !important; --macro-value-text: var(--fn-home-kcal-value-text, var(--fn-home-macro-value-text, var(--text))) !important; --macro-sub-text: var(--fn-home-kcal-sub-text, var(--fn-home-macro-sub-text, var(--text3))) !important; }
+#page-journal .fn-home-macro-grid .macro-cell-prot { --macro-label-text: var(--fn-home-prot-label-text, var(--fn-home-macro-label-text, var(--text2))); --macro-value-text: var(--fn-home-prot-value-text, var(--fn-home-macro-value-text, var(--text))); --macro-sub-text: var(--fn-home-prot-sub-text, var(--fn-home-macro-sub-text, var(--text3))); }
+#page-journal .fn-home-macro-grid .macro-cell-gluc { --macro-label-text: var(--fn-home-gluc-label-text, var(--fn-home-macro-label-text, var(--text2))); --macro-value-text: var(--fn-home-gluc-value-text, var(--fn-home-macro-value-text, var(--text))); --macro-sub-text: var(--fn-home-gluc-sub-text, var(--fn-home-macro-sub-text, var(--text3))); }
+#page-journal .fn-home-macro-grid .macro-cell-lip { --macro-label-text: var(--fn-home-lip-label-text, var(--fn-home-macro-label-text, var(--text2))); --macro-value-text: var(--fn-home-lip-value-text, var(--fn-home-macro-value-text, var(--text))); --macro-sub-text: var(--fn-home-lip-sub-text, var(--fn-home-macro-sub-text, var(--text3))); }
+
+#page-journal .fn-home-macro-grid .fn-macro-home-card {
+  --macro-status-color: var(--fn-home-status-neutral, color-mix(in srgb, var(--text3, #667066) 70%, transparent));
+  --macro-status-text: var(--fn-home-status-neutral-text, var(--fn-home-macro-status-text, #fffdf7));
+  grid-area: auto;
+  isolation: isolate;
+  text-align: left;
+  background:
+    radial-gradient(circle at 9% 0%, color-mix(in srgb, var(--fn-home-macro-signature, var(--fn-ds-accent)) var(--fn-home-macro-aura-strength, 11%), transparent) 0, transparent 58%),
+    radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--macro-color) var(--fn-home-macro-category-aura-strength, 7%), transparent) 0, transparent 52%),
+    linear-gradient(145deg, color-mix(in srgb, var(--fn-home-macro-surface, var(--card, #fff)) 92%, white 5%), color-mix(in srgb, var(--fn-home-macro-surface-2, var(--bg2, var(--fn-ds-surface))) 94%, var(--fn-home-macro-signature, var(--fn-ds-accent)) 6%)) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(1.05);
+}
+#page-journal .fn-home-macro-grid .fn-macro-home-card::before,
+#page-journal .fn-home-macro-grid .fn-macro-home-card::after,
+#page-journal .fn-home-macro-grid .macro-target::before { display: none; content: none !important; }
+
+#page-journal .fn-home-macro-grid .macro-state-neutral { --macro-status-color: var(--fn-home-status-neutral, color-mix(in srgb, var(--text3, var(--fn-ds-muted)) 70%, transparent)); --macro-status-text: var(--fn-home-status-neutral-text, var(--fn-home-macro-status-text, var(--fn-ds-surface))); }
+#page-journal .fn-home-macro-grid .macro-state-ok { --macro-status-color: var(--fn-home-status-ok, var(--fn-ds-accent)); --macro-status-text: var(--fn-home-status-ok-text, var(--fn-home-macro-status-text, var(--fn-ds-surface))); }
+#page-journal .fn-home-macro-grid .macro-state-warn { --macro-status-color: var(--fn-home-status-warn, var(--fn-ds-warning)); --macro-status-text: var(--fn-home-status-warn-text, var(--fn-home-macro-status-text, var(--fn-ds-surface))); }
+#page-journal .fn-home-macro-grid .macro-state-bad { --macro-status-color: var(--fn-home-status-bad, var(--fn-ds-danger)); --macro-status-text: var(--fn-home-status-bad-text, var(--fn-home-macro-status-text, var(--fn-ds-surface))); }
+#page-journal .fn-home-macro-grid .macro-state-over { --macro-status-color: var(--fn-home-status-over, var(--fn-ds-danger)); --macro-status-text: var(--fn-home-status-over-text, var(--fn-home-macro-status-text, var(--fn-ds-surface))); }
+#page-journal .fn-home-macro-grid .fn-mini-ring::before { display: none; content: none; }
+#page-journal .fn-home-macro-grid .fn-mini-ring span { position: relative !important; z-index: 1 !important; font-size: 20px !important; line-height: 1 !important; color: var(--fn-home-icon-text, var(--fn-home-macro-value-text, var(--text, var(--fn-ds-text)))) !important; }
+
+#page-journal .fn-home-macro-grid .fn-macro-copy { min-width: 0; }
+#page-journal .fn-home-macro-grid .macro-head { margin: 0 0 7px !important; padding: 0 !important; background: transparent !important; border: 0 !important; border-radius: 0 !important; justify-content: flex-start !important; box-shadow: none !important; }
+#page-journal .fn-home-macro-grid .macro-target { padding: 0 !important; min-height: 0 !important; display: block !important; background: transparent !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; font-weight: var(--fn-ds-w-semibold) !important; }
+
+#page-journal .fn-home-macro-grid .macro-status-badge { top: 13px; right: 13px; place-items: center !important; line-height: 1 !important; }
+#page-journal .fn-home-macro-grid .macro-progress { display: block !important; grid-column: 1 / -1; }
+#page-journal .fn-home-macro-grid .macro-progress-fill { display: block !important; }
+#page-journal .fn-home-macro-grid .macro-state-neutral .macro-progress-fill { min-width: 0; }
+
+body.dark #page-journal .fn-home-macro-grid .fn-macro-home-card,
+body[data-theme="dark"] #page-journal .fn-home-macro-grid .fn-macro-home-card,
+body:not([data-theme="light"]) #page-journal .fn-home-macro-grid .fn-macro-home-card {
+  --fn-home-macro-surface: rgba(31,38,34,.80);
+  --fn-home-macro-surface-2: rgba(18,23,20,.82);
+  --fn-home-macro-icon-surface: rgba(255,255,255,.075);
+  background:
+    radial-gradient(circle at 9% 0%, color-mix(in srgb, var(--fn-home-macro-signature, var(--fn-ds-accent)) var(--fn-home-macro-aura-strength, 11%), transparent) 0, transparent 60%),
+    radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--macro-color) var(--fn-home-macro-category-aura-strength, 7%), transparent) 0, transparent 52%),
+    linear-gradient(145deg, rgba(38,48,41,.80), rgba(19,24,21,.78)) !important;
+}
+
+
+#page-objectif .fn-ui-program-builder {
+  position: relative !important;
+}
+#page-objectif .fn-ui-program-panel { overflow: hidden !important; }
+#page-objectif .fn-ui-phase-bar {
+  display: grid !important;
+  gap: 7px !important;
+  margin-top: 12px !important;
+}
+#page-objectif .fn-ui-phase-segments {
+  border: 1px solid color-mix(in srgb, var(--border2) 58%, transparent) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.34) !important;
+}
+#page-objectif .fn-ui-phase-segments i {
+  height: 100% !important;
+  border-right: 1px solid color-mix(in srgb, var(--phase-color, var(--fn-energy-green)) 48%, transparent) !important;
+}
+#page-objectif .fn-ui-phase-segments i span {
+  padding: 0 6px !important;
+}

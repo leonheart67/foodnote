@@ -1,0 +1,45 @@
+/* 91-bdd-origin-search.css
+   Badges d'origine réelle (Manuel/Groq/Mistral/CIQUAL/OFF/Starter/Historique)
+   sur la page "Mes aliments / ingrédients", + barre de recherche locale.
+   S'appuie sur la forme de .fn-ui-chip déjà définie ailleurs ; ne redéfinit
+   ici que la teinte par origine (discret, pas de gros aplat). */
+
+/* Aligné sur la convention déjà en place pour .fn-ui-chip-kcal/prot/gluc/lip :
+   fond neutre uniforme (hérité de .fn-ui-chip), seule la couleur du texte
+   change par origine. Scopé sur #aliments-card pour l'emporter à coup sûr
+   sur .fn-ui-chip{color:...} défini dans 10-ui-components-core.css, qui a
+   la même spécificité (une classe) mais charge avant. */
+/* Palette pensée pour ne pas se confondre avec les puces déjà en place :
+   kcal=vert, prot=terracotta, gluc=bleu clair, lip=or clair, sport=orange.
+   Chaque origine a donc sa propre teinte, y compris Manuel et Starter. */
+#aliments-card .fn-ui-chip-origin--manuel     { color: #6b6b6b !important; } /* gris neutre assumé : aucune IA/source externe impliquée */
+#aliments-card .fn-ui-chip-origin--starter    { color: #4f7a8c !important; } /* bleu-acier, plus sombre/verdâtre que le bleu gluc */
+#aliments-card .fn-ui-chip-origin--groq       { color: #b8860b !important; } /* or foncé, plus soutenu que l'or clair de lip */
+#aliments-card .fn-ui-chip-origin--mistral    { color: #0e7c86 !important; } /* sarcelle, entre le vert kcal et le bleu gluc sans les toucher */
+#aliments-card .fn-ui-chip-origin--ciqual     { color: #5b4fa8 !important; } /* indigo, pour ne plus empiéter sur le vert kcal */
+#aliments-card .fn-ui-chip-origin--off        { color: #8a4fbf !important; } /* violet, distinct de l'indigo CIQUAL */
+#aliments-card .fn-ui-chip-origin--historique { color: #8a6a4a !important; } /* brun chaud */
+#aliments-card .fn-ui-chip-origin--base       { color: #7a7a7a !important; } /* gris, fiche sans origine identifiable */
+
+/* Barre de recherche locale sur "Mes aliments" */
+.fn-bdd-search-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.fn-bdd-search-row input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: 14.5px;
+}
+.fn-bdd-search-row input:focus {
+  outline: none;
+  border-color: var(--fn-ds-accent, #3f7a57);
+  background: var(--fn-ds-surface, #fffdf8);
+}
+.fn-bdd-search-row button {
+  flex: none;
+  white-space: nowrap;
+}

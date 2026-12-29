@@ -1,0 +1,49 @@
+/*
+ * FoodNote — tokens de compatibilité legacy
+ * Rôle : conserver les alias de variables historiques encore consommés par les anciens composants.
+ * Ne doit pas gérer : le layout, les composants ou les styles spécifiques aux pages.
+ * Migration : supprimer les alias uniquement après migration de leurs consommateurs.
+ */
+
+:root {
+  --fn-ds-page-width: 1280px;
+  --fn-ds-content-width: 1280px;
+  --fn-v3-page-width: var(--fn-ds-content-width);
+  --fn-v3-wide-width: var(--fn-ds-content-width);
+  --calm-pad-page: 0;
+  --calm-surface: var(--fn-ds-surface);
+  --calm-surface-2: var(--fn-ds-bg-soft);
+  --calm-line: var(--fn-ds-border);
+  --card: var(--fn-ds-surface);
+  --muted: var(--fn-ds-muted);
+
+  --fn-page-max: var(--fn-ds-content-width);
+  --fn-page-card-bg: var(--fn-ds-surface);
+  --fn-page-soft-bg: var(--fn-ds-bg-soft);
+  --fn-page-border-soft: var(--fn-ds-border);
+  --fn-page-shadow: none;
+
+  --fn-nav-surface: var(--fn-ds-surface);
+  --fn-nav-surface-2: var(--fn-ds-surface-soft);
+  --fn-nav-text: var(--fn-ds-text-soft);
+  --fn-nav-active-text: var(--fn-ds-text);
+  --fn-nav-line: var(--fn-ds-border);
+
+  --fn-home-panel-surface: var(--fn-ds-surface);
+  --fn-home-panel-surface-2: var(--fn-ds-bg-soft);
+  --fn-home-panel-border: var(--fn-ds-border);
+  --fn-home-macro-surface: var(--fn-ds-surface-soft);
+  --fn-home-macro-surface-2: var(--fn-ds-surface-soft);
+  --fn-home-macro-label-text: var(--fn-ds-muted);
+  --fn-home-macro-value-text: var(--fn-ds-text);
+  --fn-home-macro-sub-text: var(--fn-ds-muted);
+  --fn-home-calorie-surface: var(--fn-ds-surface);
+  --fn-home-calorie-card-surface: transparent;
+  --fn-home-calorie-ring-inner-surface: var(--fn-ds-surface);
+  --fn-home-calorie-value-text: var(--fn-ds-text);
+  --fn-home-calorie-unit-text: var(--fn-ds-muted);
+  --fn-home-calorie-label-text: var(--fn-ds-muted);
+
+  --fn-add-surface: var(--fn-ds-surface);
+  --fn-add-soft: var(--fn-ds-bg-soft);
+}

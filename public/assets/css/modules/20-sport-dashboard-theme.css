@@ -1,0 +1,234 @@
+
+/* ── origine : 53-sport-dashboard-theme.css ── */
+/*
+ * FoodNote — Sport : tableau de journée et résumé d’activité
+ * Rôle : Gérer la carte de date Sport, le carrousel de jours, les indicateurs d’activité et le résumé kcal.
+ * Ne doit pas gérer : les badges Sport affichés dans Journal, les titres génériques ou la logique JavaScript.
+ *
+ * Migration : règles extraites à valeurs et ordre de cascade inchangés depuis 53-components-forms-panels.css.
+ */
+
+#page-sport .sport-date-carousel-card {
+  margin-bottom: 14px !important;
+  padding: 16px !important;
+  border-radius: 24px !important;
+  background:
+    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--green) 11%, transparent), transparent 34%),
+    color-mix(in srgb, var(--bg) 90%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--green) 18%, var(--border2)) !important;
+}
+#page-sport .sport-date-head {
+  display:flex !important;
+  align-items:center !important;
+  justify-content:space-between !important;
+  gap:12px !important;
+  margin-bottom:12px !important;
+}
+#page-sport .sport-date-title {
+  font-size:17px !important;
+  font-weight: var(--fn-ds-w-heavy) !important;
+  color:var(--text) !important;
+}
+#page-sport .sport-date-subtitle {
+  margin-top:3px !important;
+  font-size:12px !important;
+  color:var(--text4) !important;
+}
+#page-sport .sport-date-pill {
+  flex:0 0 auto !important;
+  padding:7px 11px !important;
+  border-radius:999px !important;
+  font-size:12px !important;
+  font-weight: var(--fn-ds-w-bold) !important;
+  color:var(--text2) !important;
+  background: color-mix(in srgb, var(--green) 12%, var(--bg2)) !important;
+  border: 1px solid color-mix(in srgb, var(--green) 28%, var(--border2)) !important;
+}
+#page-sport .sport-day-card.active {
+  border-color: color-mix(in srgb, var(--green) 72%, var(--border2)) !important;
+}
+#page-sport .sport-day-kcal {
+  color: color-mix(in srgb, var(--green) 58%, var(--text)) !important;
+}
+#page-sport .sport-day-activity-bar {
+  width:42px !important;
+  height:22px !important;
+  display:flex !important;
+  align-items:end !important;
+  justify-content:center !important;
+  margin-top:2px !important;
+}
+#page-sport .sport-day-activity-bar span {
+  width:24px !important;
+  height:calc(18px * var(--h, .16)) !important;
+  min-height:5px !important;
+  border-radius:8px 8px 3px 3px !important;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--green) 70%, #22d3ee), #c15f57) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.28) !important;
+}
+#page-sport .sport-day-activity-bar.is-empty { opacity:.35 !important; }
+#page-sport .sport-day-badges {
+  display:flex !important;
+  align-items:center !important;
+  justify-content:flex-end !important;
+  gap:4px !important;
+  min-height:20px !important;
+}
+#page-sport .sport-day-badges.is-empty {
+  min-width:20px !important;
+}
+#page-sport .sport-day-badge {
+  display:inline-flex !important;
+  align-items:center !important;
+  justify-content:center !important;
+  min-width:20px !important;
+  height:20px !important;
+  padding:0 6px !important;
+  border-radius:999px !important;
+  background: color-mix(in srgb, var(--green) 14%, var(--bg2)) !important;
+  border:1px solid color-mix(in srgb, var(--green) 30%, var(--border2)) !important;
+  font-size:11px !important;
+  line-height:1 !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.18) !important;
+}
+#page-sport .sport-day-badge-more {
+  font-size:10px !important;
+  font-weight: var(--fn-ds-w-heavy) !important;
+  color:var(--text3) !important;
+}
+#page-sport .sport-day-foot {
+  color:var(--text4) !important;
+}
+#page-sport .sport-only-summary {
+  margin-top:14px !important;
+  display:grid !important;
+  grid-template-columns: repeat(3, minmax(0,1fr)) !important;
+  gap:10px !important;
+}
+#page-sport .sport-only-summary > div {
+  padding:12px !important;
+  border-radius:18px !important;
+  background: color-mix(in srgb, var(--bg2) 76%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--border2) 70%, transparent) !important;
+}
+#page-sport .sport-only-label {
+  font-size:11px !important;
+  color:var(--text4) !important;
+  margin-bottom:4px !important;
+}
+#page-sport .sport-only-val {
+  font-size:18px !important;
+  font-weight: var(--fn-ds-w-heavy) !important;
+  color:var(--text) !important;
+}
+@media (max-width:720px) {
+  #page-sport .sport-date-carousel-card { padding:12px !important; border-radius:20px !important; }
+  #page-sport .sport-date-subtitle { display:none !important; }
+  #page-sport .sport-date-pill { font-size:11px !important; padding:6px 9px !important; }
+  #page-sport .sport-only-summary { grid-template-columns:1fr !important; gap:8px !important; }
+}
+
+/* ── origine : 53-components-forms-panels-after-sport-dashboard.css ── */
+/*
+ * FoodNote — composants historiques après le tableau Sport
+ * Rôle : Conserver temporairement, dans leur ordre d’origine, les règles partagées qui suivent le tableau Sport.
+ * Ne doit pas gérer : de nouveaux correctifs. Les styles doivent être migrés progressivement vers leurs propriétaires.
+ *
+ * Migration : fichier transitoire ; ordre de cascade volontairement conservé.
+ */
+
+@media (max-width:560px) {
+  #page-sport .sport-day-row-carousel { grid-template-columns: 28px minmax(0,1fr) 28px 0 34px !important; gap:6px !important; }
+  #page-sport .sport-day-activity-bar { width:38px !important; height:18px !important; }
+  #page-sport .sport-day-activity-bar span { width:22px !important; height:calc(14px * var(--h, .16)) !important; }
+  #page-sport .sport-day-badge { min-width:18px !important; height:18px !important; padding:0 5px !important; font-size:10px !important; }
+  #page-journal .sport-day-badge { min-width:18px !important; height:18px !important; padding:0 5px !important; font-size:10px !important; }
+  #page-sport .sport-day-badges { gap:3px !important; }
+}
+
+
+.fn-header-title-wrap {
+  display:flex !important;
+  align-items:center !important;
+  gap:10px !important;
+}
+.fn-page-title-icon {
+  align-items:center !important;
+  justify-content:center !important;
+  min-width:34px !important;
+  height:34px;
+  padding:0 9px !important;
+  border-radius:14px !important;
+  background: color-mix(in srgb, var(--green) 14%, var(--bg2)) !important;
+  border:1px solid color-mix(in srgb, var(--green) 30%, var(--border2)) !important;
+  color:var(--text) !important;
+  font-size:17px !important;
+  font-weight: var(--fn-ds-w-heavy) !important;
+  line-height:1;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16) !important;
+}
+
+.fn-section-title {
+  flex-wrap:wrap !important;
+  text-transform:none;
+  letter-spacing:0 !important;
+  line-height:1.2;
+  font-weight: var(--fn-ds-w-heavy) !important;
+}
+.fn-section-icon {
+  justify-content:center !important;
+  line-height:1;
+  border: 1px solid color-mix(in srgb, var(--green) 24%, var(--border2)) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.08) !important;
+}
+.journal-meals-title,
+.sport-date-title,
+.fn-section-name {
+  font-weight: var(--fn-ds-w-heavy) !important;
+}
+#page-journal .journal-card-head .fn-section-title,
+#page-stats .stats-panel-head .fn-section-title,
+#page-sport .sport-date-head .fn-section-title {
+  margin-bottom:3px !important;
+}
+#page-sport .sport-empty-intro .fn-section-icon,
+#page-journal .journal-meals-icon.fn-section-icon {
+  margin-right:0 !important;
+}
+
+
+#page-sport .sport-date-head-minimal {
+  justify-content:flex-end !important;
+  margin-bottom:10px !important;
+}
+#page-sport .sport-date-head-minimal > div:first-child {
+  margin-left:auto !important;
+}
+#page-sport .sport-date-title,
+#page-sport .sport-date-subtitle {
+  display:none !important;
+}
+#page-sport .sport-activity-page-card {
+  background: color-mix(in srgb, var(--bg) 88%, transparent) !important;
+  border-color: color-mix(in srgb, var(--border2) 82%, transparent) !important;
+}
+#page-sport .sport-empty-intro.fn-section-title {
+  display:flex !important;
+  align-items:center !important;
+  gap:8px !important;
+  padding:0 !important;
+  margin:0 0 12px 0 !important;
+  border:0 !important;
+  border-radius:0 !important;
+  background:transparent !important;
+  box-shadow:none !important;
+  font-size:14px !important;
+  font-weight: var(--fn-ds-w-heavy) !important;
+  color:var(--text) !important;
+}
+#page-sport .sport-empty-intro.fn-section-title span:last-child {
+  font-weight: var(--fn-ds-w-heavy) !important;
+}
+#page-sport .sport-empty-intro.fn-section-title .fn-section-icon {
+  margin:0 !important;
+}

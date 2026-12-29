@@ -1,0 +1,74 @@
+/*
+ * FoodNote — app.css
+ * Rôle : Charger les modules CSS dans un ordre explicite et stable.
+ * Ne doit pas gérer : les règles de style détaillées, la logique JavaScript, SQLite, CIQUAL/OpenFoodFacts ou les calculs nutritionnels.
+ *
+ * Structure : 1 fichier par zone d'interface, numéroté dans l'ordre de cascade (aucun doublon de numéro).
+ * Cache : un seul token ?v= (celui du <link id="theme-css"> dans index.html). Le bumper UNIQUEMENT ici et dans index.html.
+ * Règle : pas de nouveau fichier "after/patch" ; modifier le fichier propriétaire de la zone.
+ */
+
+@import url("./modules/01-foundation-layout.css?v=20261229-css-unified");
+@import url("./modules/02-nutrition-macros.css?v=20261229-css-unified");
+@import url("./modules/03-ui-components-core.css?v=20261229-css-unified");
+@import url("./modules/04-navigation-mobile.css?v=20261229-css-unified");
+@import url("./modules/05-theme-surfaces.css?v=20261229-css-unified");
+@import url("./modules/06-add-capture.css?v=20261229-css-unified");
+@import url("./modules/07-food-add-meal-context.css?v=20261229-css-unified");
+@import url("./modules/08-food-add-modal-layout.css?v=20261229-css-unified");
+@import url("./modules/09-quick-create-food.css?v=20261229-css-unified");
+@import url("./modules/10-camera-skin.css?v=20261229-css-unified");
+@import url("./modules/11-camera-crop.css?v=20261229-css-unified");
+@import url("./modules/12-barcode-flow.css?v=20261229-css-unified");
+@import url("./modules/13-theme-runtime.css?v=20261229-css-unified");
+@import url("./modules/14-shell-header-sidebar.css?v=20261229-css-unified");
+@import url("./modules/15-objective-summary-phases.css?v=20261229-css-unified");
+@import url("./modules/16-stats-dashboard.css?v=20261229-css-unified");
+@import url("./modules/17-journal-meals.css?v=20261229-css-unified");
+@import url("./modules/18-components-forms-panels.css?v=20261229-css-unified");
+@import url("./modules/19-sport-activity-theme.css?v=20261229-css-unified");
+@import url("./modules/20-sport-dashboard-theme.css?v=20261229-css-unified");
+@import url("./modules/21-page-cards-theme.css?v=20261229-css-unified");
+@import url("./modules/22-journal-summary-sticky.css?v=20261229-css-unified");
+@import url("./modules/23-page-layout.css?v=20261229-css-unified");
+@import url("./modules/24-global-elements-theme.css?v=20261229-css-unified");
+@import url("./modules/25-buttons-theme.css?v=20261229-css-unified");
+@import url("./modules/26-links-theme.css?v=20261229-css-unified");
+@import url("./modules/27-recap-dashboard.css?v=20261229-css-unified");
+@import url("./modules/28-add-capture-states.css?v=20261229-css-unified");
+@import url("./modules/29-profile-objectives.css?v=20261229-css-unified");
+@import url("./modules/30-theme-bridges.css?v=20261229-css-unified");
+@import url("./modules/31-journal-macro-cards.css?v=20261229-css-unified");
+@import url("./modules/32-database-explorer.css?v=20261229-css-unified");
+@import url("./modules/33-notifications-inline.css?v=20261229-css-unified");
+@import url("./modules/34-diagnostics.css?v=20261229-css-unified");
+@import url("./modules/35-mqtt-home-assistant.css?v=20261229-css-unified");
+@import url("./modules/36-recipes.css?v=20261229-css-unified");
+@import url("./modules/37-recipe-variants.css?v=20261229-css-unified");
+@import url("./modules/38-data-anomalies.css?v=20261229-css-unified");
+@import url("./modules/39-design-base.css?v=20261229-css-unified");
+@import url("./modules/40-design-tokens.css?v=20261229-css-unified");
+@import url("./modules/41-design-shell-structure.css?v=20261229-css-unified");
+@import url("./modules/42-design-compat-tokens.css?v=20261229-css-unified");
+@import url("./modules/43-design-page-structure.css?v=20261229-css-unified");
+@import url("./modules/44-recap-page-theme.css?v=20261229-css-unified");
+@import url("./modules/45-design-page-styles.css?v=20261229-css-unified");
+@import url("./modules/46-objective-page-theme.css?v=20261229-css-unified");
+@import url("./modules/47-history-stats-day-cards.css?v=20261229-css-unified");
+@import url("./modules/48-design-variables.css?v=20261229-css-unified");
+@import url("./modules/49-typography-page-shell.css?v=20261229-css-unified");
+@import url("./modules/50-profile-menu.css?v=20261229-css-unified");
+@import url("./modules/51-journal-sport-carousels.css?v=20261229-css-unified");
+@import url("./modules/52-trophees.css?v=20261229-css-unified");
+@import url("./modules/53-journal-food-items.css?v=20261229-css-unified");
+@import url("./modules/54-capture-launcher-buttons.css?v=20261229-css-unified");
+@import url("./modules/55-mobile-swipe-motion.css?v=20261229-css-unified");
+@import url("./modules/56-shared-page-components.css?v=20261229-css-unified");
+@import url("./modules/57-frequent-foods.css?v=20261229-css-unified");
+@import url("./modules/58-recap-objective-pages.css?v=20261229-css-unified");
+@import url("./modules/59-mesures-recipe-manual.css?v=20261229-css-unified");
+@import url("./modules/60-bdd-origin-search.css?v=20261229-css-unified");
+@import url("./modules/61-frequent-foods-tabs.css?v=20261229-css-unified");
+@import url("./modules/62-recipes-editor-page.css?v=20261229-css-unified");
+@import url("./modules/63-food-aliases-page.css?v=20261229-css-unified");
+@import url("./modules/64-ia-config-panel.css?v=20261229-css-unified");

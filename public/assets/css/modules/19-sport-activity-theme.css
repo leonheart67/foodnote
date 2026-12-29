@@ -1,0 +1,953 @@
+
+/* ── origine : 53-sport-activity-theme.css ── */
+/*
+ * FoodNote — Sport : activité et état vide
+ * Rôle : Gérer le bloc d’activité Sport, son état vide, le bouton d’ajout et la barre de déficit.
+ * Ne doit pas gérer : le carrousel de dates, les composants Journal, les cartes génériques ou la logique JavaScript.
+ *
+ * Migration : règles extraites à valeurs et ordre de cascade inchangés depuis 53-components-forms-panels.css.
+ */
+
+.sport-activity-card {
+  grid-column: 1 / -1 !important;
+  border-color: color-mix(in srgb, var(--green) 20%, var(--border2)) !important;
+  background:
+    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--green) 12%, transparent), transparent 32%),
+    color-mix(in srgb, var(--bg) 88%, transparent) !important;
+}
+.sport-activity-card > summary {
+  min-height: 86px !important;
+}
+.sport-empty-intro {
+  display:flex !important;
+  align-items:center !important;
+  gap:12px !important;
+  padding:12px !important;
+  margin: 12px 0 !important;
+  border-radius:18px !important;
+  background: color-mix(in srgb, var(--bg2) 76%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--border2) 70%, transparent) !important;
+}
+.sport-empty-icon {
+  width:38px !important;
+  height:38px !important;
+  display:flex !important;
+  align-items:center !important;
+  justify-content:center !important;
+  border-radius:14px !important;
+  background: color-mix(in srgb, var(--orange, #f59e0b) 14%, var(--bg)) !important;
+  flex: 0 0 auto !important;
+}
+.sport-empty-intro b { display:block !important; font-size:13px !important; color:var(--text) !important; }
+.sport-empty-intro span { display:block !important; font-size:12px !important; color:var(--text4) !important; margin-top:2px !important; }
+.sport-add-btn {
+  min-height: 40px !important;
+  padding: 0 14px !important;
+  font-size: 13px !important;
+  font-weight: var(--fn-ds-w-bold) !important;
+}
+.sport-list-modern { margin-top: 12px !important; }
+.sport-deficit-bar {
+  margin-top: 14px !important;
+  border-radius: 18px !important;
+}
+
+/* ── origine : 53-components-forms-panels-after-sport-activity.css ── */
+/*
+ * FoodNote — composants historiques après le bloc activité Sport
+ * Rôle : Conserver temporairement, dans leur ordre d’origine, les règles qui suivaient le premier bloc Sport extrait.
+ * Ne doit pas gérer : de nouveaux correctifs. Les styles doivent être migrés progressivement vers leurs propriétaires.
+ *
+ * Migration : fichier transitoire ; ordre de cascade volontairement conservé.
+ */
+
+@media (max-width: 720px) {
+  .sport-empty-intro { align-items:flex-start !important; }
+  .sport-deficit-bar { overflow-x:auto !important; }
+}
+.journal-meals-title { font-weight: var(--fn-ds-w-heavy) !important; }
+.journal-meals-subtitle { margin-top:2px !important; }
+.meal-group-collapsible {
+  border-radius:18px !important;
+  border:1px solid color-mix(in srgb, var(--border2) 84%, transparent) !important;
+  background: color-mix(in srgb, var(--bg) 84%, transparent) !important;
+  overflow:hidden !important;
+  margin:0 !important;
+}
+.meal-group-collapsible.empty-meal { opacity:.72 !important; }
+.meal-group-collapsible .meal-group-head {
+  list-style:none;
+  cursor:pointer !important;
+  display:grid !important;
+  grid-template-columns: minmax(115px, .9fr) minmax(0, 1.7fr) auto !important;
+  align-items:center !important;
+  gap:10px !important;
+  padding:12px 14px !important;
+  border-bottom:0 !important;
+  background:transparent !important;
+}
+.meal-group-collapsible .meal-group-head::-webkit-details-marker { display:none; }
+.meal-group-title { display:flex !important; align-items:center !important; gap:9px !important; font-weight: var(--fn-ds-w-bold) !important; }
+.meal-group-icon {
+  width:30px !important; height:30px; border-radius:12px !important; display:grid !important; place-items:center !important;
+  border:1px solid color-mix(in srgb, var(--border2) 72%, transparent) !important;
+}
+.meal-group-recap {
+  display:flex !important;
+  align-items:center !important;
+  justify-content:flex-end !important;
+  gap:7px !important;
+  flex-wrap:wrap !important;
+  font-size:11px !important;
+}
+.meal-group-recap span {
+  padding:4px 7px !important;
+}
+.meal-group-recap .meal-recap-kcal { color:var(--text) !important; font-weight: var(--fn-ds-w-bold) !important; }
+.meal-recap-empty { opacity:.7 !important; }
+.meal-group-chevron { transition: transform .18s ease !important; }
+.meal-group-collapsible[open] .meal-group-chevron { transform: rotate(180deg) !important; }
+.meal-group-collapsible[open] .meal-group-body {
+  display:flex !important;
+  flex-direction:column !important;
+  gap:6px !important;
+  padding:0 10px 12px !important;
+}
+.sport-page-premium { max-width: 980px !important; margin: 0 auto !important; }
+.sport-page-hero {
+  display:flex !important; align-items:center !important; gap:14px !important;
+  margin-bottom:14px !important; padding:18px !important;
+}
+.sport-page-icon {
+  width:54px !important; height:54px !important; border-radius:20px !important;
+  display:grid !important; place-items:center !important; font-size:28px !important;
+  background: color-mix(in srgb, var(--green) 15%, var(--bg2)) !important;
+  border:1px solid color-mix(in srgb, var(--green) 28%, var(--border2)) !important;
+}
+.sport-page-title { font-size:22px !important; font-weight: var(--fn-ds-w-heavy) !important; color:var(--text) !important; }
+.sport-page-subtitle { font-size:13px !important; color:var(--text4) !important; margin-top:3px !important; }
+.sport-activity-page-card { padding:18px !important; }
+.journal-extra-grid .sport-activity-card { display:none !important; }
+@media (max-width:720px) {
+  .journal-meals-subtitle { display:none !important; }
+  .meal-group-collapsible .meal-group-head {
+    grid-template-columns: 1fr auto !important;
+    gap:8px !important;
+    padding:11px !important;
+  }
+  .meal-group-recap {
+    grid-column:1 / -1;
+    justify-content:flex-start !important;
+  }
+  .sport-page-hero { padding:14px !important; }
+}
+
+@keyframes quickDrawerIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+body > #food-add-modal.food-add-modal .food-meal-inline,
+body > #food-add-modal.food-add-modal .food-source-inline,
+body > #food-add-modal.food-add-modal .food-tools-inline {
+  display: grid !important;
+  gap: 7px !important;
+}
+body > #food-add-modal.food-add-modal .food-meal-inline {
+  grid-template-columns: 1fr !important;
+}
+body > #food-add-modal.food-add-modal .food-meal-chip {
+  width: 100% !important;
+  min-height: 38px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 8px !important;
+  padding: 0 10px !important;
+  border-radius: 12px !important;
+  font-size: 12px !important;
+  font-weight: var(--fn-ds-w-bold) !important;
+  color: var(--text2) !important;
+  background: color-mix(in srgb, var(--bg) 82%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--border2) 78%, transparent) !important;
+  cursor: pointer !important;
+}
+body > #food-add-modal.food-add-modal.food-add-quick-mode .db-search-wrap,
+body > #food-add-modal.food-add-modal.food-add-quick-mode #db-suggestions,
+body > #food-add-modal.food-add-modal.food-add-quick-mode #db-selected-card,
+body > #food-add-modal.food-add-modal.food-add-quick-mode #food-main-action-btn {
+  display: none !important;
+}
+body > #food-add-modal.food-add-modal .food-add-quick-panel {
+  margin-top: 0 !important;
+  padding: 12px !important;
+  border-radius: 18px !important;
+  max-height: min(52dvh, 430px) !important;
+  overflow-y: auto !important;
+}
+body > #food-add-modal.food-add-modal:not(.food-add-quick-mode) .food-add-quick-panel {
+  display: none !important;
+}
+body > #food-add-modal.food-add-modal .food-add-controls {
+  gap: 12px !important;
+}
+body > #food-add-modal.food-add-modal .food-filter-section {
+  padding-top: 10px !important;
+  border-top: 1px solid color-mix(in srgb, var(--border2) 62%, transparent) !important;
+}
+body > #food-add-modal.food-add-modal .food-tools-section {
+  padding-top: 10px !important;
+  border-top: 1px solid color-mix(in srgb, var(--border2) 68%, transparent) !important;
+}
+@media (max-width: 720px) {
+  body > #food-add-modal.food-add-modal .food-meal-inline { grid-template-columns: repeat(3, minmax(0,1fr)) !important; }
+  body > #food-add-modal.food-add-modal .food-meal-chip {
+    justify-content: center !important;
+    min-height: 42px !important;
+    padding: 0 8px !important;
+    gap: 5px !important;
+  }
+  body > #food-add-modal.food-add-modal .food-tools-inline { grid-template-columns: repeat(3, minmax(0,1fr)) !important; }
+  body > #food-add-modal.food-add-modal .food-add-quick-panel { max-height: min(45dvh, 360px) !important; }
+}
+
+
+body > #food-add-modal.food-add-modal .food-inline-filters {
+  display: flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  flex-wrap: wrap !important;
+  margin-top: 9px !important;
+  padding: 8px !important;
+  border-radius: 14px !important;
+  background: color-mix(in srgb, var(--bg2) 72%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--border2) 58%, transparent) !important;
+}
+body > #food-add-modal.food-add-modal .food-inline-filters-label {
+  color: var(--text4) !important;
+  font-size: 10px !important;
+  font-weight: var(--fn-ds-w-bold) !important;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  padding: 0 3px !important;
+}
+body > #food-add-modal.food-add-modal .food-inline-filters .food-source-chip {
+  width: auto !important;
+  min-width: 0;
+  min-height: 32px !important;
+  padding: 0 10px !important;
+  justify-content: center !important;
+  border-radius: 999px !important;
+  opacity: .66 !important;
+  filter: grayscale(.25) !important;
+}
+body > #food-add-modal.food-add-modal .food-inline-filters .food-source-chip.active {
+  opacity: 1 !important;
+  filter: none !important;
+  color: #fff !important;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--green) 95%, #047857), color-mix(in srgb, var(--green) 62%, #22c55e)) !important;
+  border-color: color-mix(in srgb, var(--green) 78%, transparent) !important;
+  box-shadow: 0 8px 18px rgba(29,158,117,.22) !important;
+}
+body > #food-add-modal.food-add-modal .food-meal-chip.active {
+  color: #fff !important;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--green) 90%, #0f766e), color-mix(in srgb, var(--green) 55%, #0ea5e9)) !important;
+  border-color: color-mix(in srgb, var(--green) 72%, transparent) !important;
+  box-shadow: 0 8px 18px rgba(29,158,117,.22) !important;
+  transform: translateY(-1px) !important;
+}
+body > #food-add-modal.food-add-modal .food-meal-chip:not(.active),
+body > #food-add-modal.food-add-modal .food-tools-inline .food-ai-mode-btn:not(.active),
+body > #food-add-modal.food-add-modal .food-tools-inline .food-photo-mode-btn:not(.active),
+body > #food-add-modal.food-add-modal .food-tools-inline .food-recipe-mode-btn:not(.active) {
+  opacity: .82 !important;
+}
+body > #food-add-modal.food-add-modal .food-tools-section {
+  padding-top: 12px !important;
+  border-top: 1px dashed color-mix(in srgb, var(--border2) 78%, transparent) !important;
+}
+body > #food-add-modal.food-add-modal .food-tools-inline .food-ai-mode-btn.active,
+body > #food-add-modal.food-add-modal .food-tools-inline .food-recipe-mode-btn.active {
+  color: #fff !important;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--green) 92%, #0b7664), color-mix(in srgb, var(--green) 58%, #22d3ee)) !important;
+  border-color: color-mix(in srgb, var(--green) 66%, transparent) !important;
+  box-shadow: 0 8px 18px rgba(29,158,117,.22) !important;
+}
+body > #food-add-modal.food-add-modal .food-add-controls .food-filter-section,
+body > #food-add-modal.food-add-modal .food-source-inline {
+  display: none !important;
+}
+@media (max-width: 720px) {
+  body > #food-add-modal.food-add-modal .food-inline-filters {
+    justify-content: center !important;
+    gap: 6px !important;
+    padding: 7px !important;
+  }
+  body > #food-add-modal.food-add-modal .food-inline-filters-label {
+    width: 100% !important;
+    text-align: center;
+  }
+  body > #food-add-modal.food-add-modal .food-inline-filters .food-source-chip {
+    flex: 1 1 0 !important;
+    min-height: 36px !important;
+  }
+}
+
+
+.journal-day-row-carousel {
+  grid-template-columns: 40px minmax(0,1fr) 40px 0 46px !important;
+  gap: 8px !important;
+  align-items: stretch !important;
+}
+.journal-day-carousel-wrap {
+  min-width: 0 !important;
+}
+.journal-day-carousel {
+  align-items: stretch !important;
+}
+.journal-day-nav, .journal-date-launch {
+  border-radius: 16px !important;
+  min-height: 56px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+.journal-day-card {
+  position: relative !important;
+  border: 1px solid color-mix(in srgb, var(--border2) 78%, transparent) !important;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 92%, white 4%), color-mix(in srgb, var(--bg2) 88%, transparent)) !important;
+  color: var(--text3) !important;
+  grid-template-rows: 14px auto auto auto auto auto 1fr auto;
+  justify-items: center !important;
+  box-shadow: 0 10px 26px rgba(0,0,0,.08) !important;
+  transform: scale(.93) !important;
+  opacity: .86 !important;
+}
+.journal-day-card.edge { opacity: .75 !important; }
+.journal-day-card.active {
+  transform: scale(1) !important;
+  opacity: 1 !important;
+}
+
+#page-journal .sport-day-badges {
+  display:flex !important;
+  align-items:center !important;
+  justify-content:flex-end !important;
+  gap:4px !important;
+  min-height:20px !important;
+}
+#page-journal .sport-day-badges.is-empty {
+  min-width:20px !important;
+}
+#page-journal .sport-day-badge {
+  display:inline-flex !important;
+  align-items:center !important;
+  justify-content:center !important;
+  min-width:20px !important;
+  height:20px !important;
+  padding:0 6px !important;
+  border-radius:999px !important;
+  background: color-mix(in srgb, var(--orange) 18%, var(--bg2)) !important;
+  border:1px solid color-mix(in srgb, var(--orange) 35%, var(--border2)) !important;
+  font-size:11px !important;
+  line-height:1 !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.18) !important;
+}
+#page-journal .sport-day-badge-more {
+  font-size:10px !important;
+  font-weight: var(--fn-ds-w-heavy) !important;
+  color:var(--text3) !important;
+}
+@media (max-width: 860px) {
+  .journal-day-row-carousel { grid-template-columns: 34px minmax(0,1fr) 34px 0 40px !important; }
+}
+@media (max-width: 560px) {
+  .journal-day-row-carousel { grid-template-columns: 28px minmax(0,1fr) 28px 0 34px !important; gap: 6px !important; }
+  .journal-day-nav, .journal-date-launch { min-height: 104px !important; border-radius: 14px !important; }
+}
+
+
+html, body {
+  overflow-x: hidden !important;
+}
+#page-journal.journal-premium-page {
+  width: min(100%, 1040px) !important;
+  max-width: 1040px !important;
+  min-width: 0;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  box-sizing: border-box !important;
+}
+#page-journal .journal-sticky-summary,
+#page-journal .journal-main-card,
+#page-journal .journal-section-card,
+#page-journal .journal-extra-grid {
+  min-width: 0;
+  box-sizing: border-box !important;
+}
+#page-journal .journal-day-row-carousel,
+#page-journal .journal-main-macros-compact {
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+#page-journal .journal-day-carousel-wrap,
+#page-journal .journal-day-carousel {
+  min-width: 0 !important;
+}
+#page-journal .journal-weight-row-compact,
+#page-journal .foodnote-hidden-weight-row {
+  display: none !important;
+}
+#page-journal input#f-poids[type="hidden"] {
+  display: none !important;
+}
+@media (max-width: 560px) {
+  #page-journal.journal-premium-page {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+}
+
+
+#page-journal .journal-sticky-summary,
+#page-journal .journal-main-card,
+#page-journal .journal-section-card,
+#page-journal .journal-extra-grid {
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+#page-journal .journal-day-row-carousel,
+#page-journal .journal-main-macros-compact {
+  width: 100% !important;
+}
+#page-journal .journal-day-row-carousel {
+  grid-template-columns: 24px minmax(0,1fr) 24px 0 28px !important;
+  gap: 6px !important;
+  align-items: center !important;
+}
+#page-journal .journal-day-nav,
+#page-journal .journal-date-launch {
+  height: 34px !important;
+  width: 24px !important;
+  min-width: 24px !important;
+  border-radius: 999px !important;
+  background: color-mix(in srgb, var(--bg) 70%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--border2) 58%, transparent) !important;
+  color: var(--text4) !important;
+  opacity: .62 !important;
+  align-self: center;
+}
+#page-journal .journal-date-launch {
+  width: 28px !important;
+  min-width: 28px !important;
+}
+#page-journal .journal-day-nav:hover,
+#page-journal .journal-date-launch:hover {
+  opacity: .85 !important;
+}
+@media (max-width: 560px) {
+  #page-journal .journal-day-row-carousel {
+    grid-template-columns: 20px minmax(0,1fr) 20px 0 24px !important;
+    gap: 5px !important;
+  }
+  #page-journal .journal-day-nav,
+  #page-journal .journal-date-launch {
+    height: 30px !important;
+    width: 20px !important;
+    min-width: 20px !important;
+  }
+  #page-journal .journal-date-launch {
+    width: 24px !important;
+    min-width: 24px !important;
+  }
+}
+
+
+.fn-notification-badge {
+  position: fixed !important;
+  top: 16px !important;
+  right: 16px !important;
+  z-index: 2147483200 !important;
+  pointer-events: auto !important;
+  width: 42px !important;
+  height: 42px !important;
+  border-radius: 999px !important;
+  border: 1px solid color-mix(in srgb, var(--border2) 80%, transparent) !important;
+  background: color-mix(in srgb, var(--bg2) 88%, transparent) !important;
+  color: var(--text) !important;
+  box-shadow: 0 14px 30px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.08) !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+  backdrop-filter: blur(12px) !important;
+}
+.fn-notification-badge.has-items {
+  border-color: color-mix(in srgb, var(--orange) 54%, var(--border2)) !important;
+  box-shadow: 0 18px 34px rgba(245,158,11,.22), inset 0 1px 0 rgba(255,255,255,.10) !important;
+}
+.fn-notification-modal {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 2147483300 !important;
+  pointer-events: auto !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 18px !important;
+}
+.fn-notification-head {
+  display: flex !important;
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  margin-bottom: 14px !important;
+}
+.fn-notification-title {
+  font-size: 20px !important;
+  font-weight: var(--fn-ds-w-heavy) !important;
+  color: var(--text) !important;
+  letter-spacing: -.03em;
+}
+.fn-notification-sub, .fn-notification-foot {
+  font-size: 12px !important;
+  color: var(--text3) !important;
+  margin-top: 3px !important;
+}
+.fn-notification-close {
+  width: 34px !important;
+  height: 34px;
+  padding: 0 !important;
+}
+.fn-notification-list {
+  display: grid !important;
+  gap: 10px !important;
+}
+.fn-notification-section-title {
+  font-weight: var(--fn-ds-w-heavy) !important;
+  letter-spacing: .08em !important;
+}
+.fn-notification-card {
+  display: grid !important;
+  grid-template-columns: 38px 1fr;
+  gap: 10px !important;
+  padding: 12px !important;
+  border-radius: 18px !important;
+  border: 1px solid color-mix(in srgb, var(--border2) 82%, transparent) !important;
+  background: color-mix(in srgb, var(--bg) 78%, transparent) !important;
+}
+.fn-notification-todo {
+  border-color: color-mix(in srgb, var(--orange) 45%, var(--border2)) !important;
+  background: color-mix(in srgb, var(--orange) 9%, var(--bg)) !important;
+}
+.fn-notification-success {
+  border-color: color-mix(in srgb, var(--green) 35%, var(--border2)) !important;
+  background: color-mix(in srgb, var(--green) 7%, var(--bg)) !important;
+}
+.fn-notification-card-icon {
+  width: 38px !important;
+  height: 38px;
+  border-radius: 14px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: color-mix(in srgb, var(--bg2) 84%, transparent) !important;
+  font-size: 20px !important;
+}
+.fn-notification-card-title {
+  font-size: 14px !important;
+  font-weight: var(--fn-ds-w-heavy) !important;
+  color: var(--text) !important;
+}
+.fn-notification-card-text {
+  font-size: 12px !important;
+  color: var(--text3) !important;
+  margin-top: 2px !important;
+}
+.fn-notification-action,
+.fn-review-actions-inline button,
+.fn-review-choice-grid button,
+.fn-review-nav button {
+  padding: 9px 12px !important;
+  font-weight: var(--fn-ds-w-bold) !important;
+  cursor: pointer !important;
+}
+.fn-notification-action,
+.fn-review-next {
+  margin-top: 9px !important;
+}
+.fn-review-progress {
+  height: 7px;
+  border-radius: 999px !important;
+  background: color-mix(in srgb, var(--border2) 58%, transparent) !important;
+  overflow: hidden !important;
+  margin-bottom: 16px !important;
+}
+.fn-review-progress span {
+  display: block !important;
+  height: 100%;
+  border-radius: 999px !important;
+  background: linear-gradient(90deg, var(--green), var(--cyan)) !important;
+}
+.fn-review-body {
+  border-radius: 20px !important;
+  padding: 16px !important;
+  background: color-mix(in srgb, var(--bg) 82%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--border2) 76%, transparent) !important;
+}
+.fn-review-step-icon { font-size: 30px !important; margin-bottom: 7px !important; }
+.fn-review-step-title {
+  font-size: 18px !important;
+  font-weight: var(--fn-ds-w-heavy) !important;
+  color: var(--text) !important;
+}
+.fn-review-step-sub {
+  font-size: 13px !important;
+  color: var(--text3) !important;
+  margin: 5px 0 12px !important;
+}
+.fn-review-input,
+.fn-review-textarea {
+  width: 100% !important;
+  box-sizing: border-box !important;
+  border-radius: 16px !important;
+  border: 1px solid var(--border2) !important;
+  background: var(--bg2) !important;
+  color: var(--text) !important;
+  padding: 12px !important;
+  font-size: 16px !important;
+  outline: none !important;
+}
+.fn-review-textarea { min-height: 96px !important; resize: vertical !important; }
+.fn-review-actions-inline,
+.fn-review-choice-grid,
+.fn-review-nav {
+  display: flex !important;
+  gap: 8px !important;
+  flex-wrap: wrap !important;
+  margin-top: 12px !important;
+}
+.fn-review-choice-grid button { flex: 1 1 120px !important; }
+.fn-review-link {
+  margin-top: 12px !important;
+  background: transparent !important;
+  border: none !important;
+  color: var(--text3) !important;
+  font-weight: var(--fn-ds-w-bold) !important;
+}
+.fn-review-nav {
+  justify-content: space-between !important;
+}
+.fn-review-nav button[disabled] {
+  opacity: .35 !important;
+  cursor: not-allowed !important;
+}
+@media (max-width: 560px) {
+  .fn-notification-badge {
+    top: 12px !important;
+    right: 12px !important;
+    width: 39px !important;
+    height: 39px !important;
+  }
+}
+
+
+.fn-notification-badge, .fn-notification-modal, .fn-notification-panel, .fn-notification-panel button, .fn-notification-panel input, .fn-notification-panel textarea { pointer-events: auto !important; }
+
+
+.fn-notification-row-actions,
+.fn-notification-section-row,
+.fn-notification-settings {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  flex-wrap: wrap !important;
+}
+.fn-notification-row-actions { margin-top: 9px !important; }
+.fn-notification-section-row {
+  justify-content: space-between !important;
+  margin: 6px 2px -2px !important;
+}
+.fn-notification-section-row .fn-notification-section-title { margin: 0 !important; }
+.fn-notification-small-action {
+  padding: 7px 10px !important;
+  font-size: 12px !important;
+  font-weight: var(--fn-ds-w-bold) !important;
+  cursor: pointer !important;
+}
+.fn-notification-muted {
+  border-color: color-mix(in srgb, var(--border2) 88%, transparent) !important;
+  background: color-mix(in srgb, var(--bg) 72%, transparent) !important;
+}
+.fn-notification-success.is-seen {
+  opacity: .72 !important;
+  border-color: color-mix(in srgb, var(--border2) 88%, transparent) !important;
+  background: color-mix(in srgb, var(--bg) 74%, transparent) !important;
+}
+.fn-notification-settings {
+  justify-content: space-between !important;
+  margin-top: 12px !important;
+  padding: 10px 12px !important;
+  border-radius: 16px !important;
+  border: 1px solid color-mix(in srgb, var(--border2) 78%, transparent) !important;
+  background: color-mix(in srgb, var(--bg) 72%, transparent) !important;
+  color: var(--text3) !important;
+  font-size: 12px !important;
+  font-weight: var(--fn-ds-w-bold) !important;
+}
+.fn-notification-settings input {
+  width: 52px !important;
+  margin: 0 4px !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--border2) !important;
+  background: var(--bg2) !important;
+  color: var(--text) !important;
+  padding: 6px 7px !important;
+  font-weight: var(--fn-ds-w-heavy) !important;
+  text-align: center;
+}
+.fn-notification-settings button {
+  padding: 7px 12px !important;
+  font-weight: var(--fn-ds-w-heavy) !important;
+}
+
+
+#page-journal .journal-dashboard-badges {
+  width: 100% !important;
+  margin: 10px 0 12px !important;
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+}
+@media (max-width: 860px) {
+  #page-journal .journal-dashboard-badges {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 7px !important;
+  }
+}
+@media (max-width: 420px) {
+  #page-journal .journal-dashboard-badges {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    margin: 8px 0 10px !important;
+  }
+}
+
+
+#page-journal .journal-dashboard-badges {
+  display: block !important;
+  margin: 10px 0 12px !important;
+}
+#page-journal .journal-dashboard-edit-btn {
+  min-height: 26px !important;
+  padding: 5px 10px !important;
+  border-radius: 999px !important;
+  border: .5px solid color-mix(in srgb, var(--border2) 88%, transparent) !important;
+  background: color-mix(in srgb, var(--bg2) 88%, transparent) !important;
+  color: var(--text2) !important;
+  font-size: 11px !important;
+  font-weight: var(--fn-ds-w-heavy) !important;
+  cursor: pointer !important;
+}
+#page-journal .journal-dashboard-edit-btn:hover {
+  border-color: color-mix(in srgb, var(--green) 46%, var(--border2)) !important;
+  color: var(--text) !important;
+}
+#page-journal .journal-dashboard-editor {
+  margin-top: 9px !important;
+  padding: 10px !important;
+  border-radius: 17px !important;
+  border: .5px solid color-mix(in srgb, var(--border2) 90%, transparent) !important;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--bg2) 92%, transparent), color-mix(in srgb, var(--bg) 96%, transparent)) !important;
+}
+#page-journal .journal-dashboard-editor-head {
+  display: flex !important;
+  align-items: baseline !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  margin-bottom: 8px !important;
+}
+#page-journal .journal-dashboard-editor-head strong {
+  font-size: 12px !important;
+  color: var(--text) !important;
+}
+#page-journal .journal-dashboard-editor-head span {
+  font-size: 10px !important;
+  color: var(--text4) !important;
+  text-align: right !important;
+}
+#page-journal .journal-dashboard-editor-list {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 7px !important;
+}
+#page-journal .journal-dashboard-editor-row {
+  min-width: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  padding: 7px !important;
+  border-radius: 13px !important;
+  border: .5px solid color-mix(in srgb, var(--border2) 84%, transparent) !important;
+  background: color-mix(in srgb, var(--bg) 84%, transparent) !important;
+}
+#page-journal .journal-dashboard-editor-row[draggable="true"] {
+  cursor: grab !important;
+}
+#page-journal .journal-dashboard-drag {
+  width: 18px !important;
+  flex: 0 0 18px !important;
+  color: var(--text4) !important;
+  font-weight: var(--fn-ds-w-heavy) !important;
+  text-align: center !important;
+}
+#page-journal .journal-dashboard-check {
+  min-width: 0 !important;
+  flex: 1 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  font-size: 12px !important;
+  font-weight: var(--fn-ds-w-bold) !important;
+  color: var(--text2) !important;
+}
+#page-journal .journal-dashboard-check input {
+  width: 16px !important;
+  height: 16px !important;
+  accent-color: var(--green) !important;
+}
+#page-journal .journal-dashboard-check span {
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+#page-journal .journal-dashboard-editor-actions {
+  display: flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+}
+#page-journal .journal-dashboard-editor-actions button,
+#page-journal .journal-dashboard-editor-footer button {
+  min-height: 25px !important;
+  padding: 4px 8px !important;
+  border-radius: 999px !important;
+  border: .5px solid color-mix(in srgb, var(--border2) 86%, transparent) !important;
+  background: color-mix(in srgb, var(--bg2) 86%, transparent) !important;
+  color: var(--text2) !important;
+  font-size: 11px !important;
+  font-weight: var(--fn-ds-w-heavy) !important;
+  cursor: pointer !important;
+}
+#page-journal .journal-dashboard-editor-footer {
+  display: flex !important;
+  justify-content: flex-end !important;
+  gap: 7px !important;
+  margin-top: 9px !important;
+}
+#page-journal .journal-dashboard-editor-footer .journal-dashboard-done {
+  background: color-mix(in srgb, var(--green) 18%, var(--bg2)) !important;
+  border-color: color-mix(in srgb, var(--green) 42%, var(--border2)) !important;
+  color: var(--text) !important;
+}
+@media (max-width: 860px) {
+  #page-journal .journal-dashboard-grid,
+  #page-journal .journal-dashboard-editor-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+@media (max-width: 520px) {
+  #page-journal .journal-dashboard-editor-head {
+    align-items: flex-start !important;
+    flex-direction: column !important;
+    gap: 2px !important;
+  }
+  #page-journal .journal-dashboard-editor-head span {
+    text-align: left !important;
+  }
+  #page-journal .journal-dashboard-editor-list {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+body > #food-add-modal.food-add-modal .food-add-panel #journal-last-added {
+  margin: 0 0 12px 0 !important;
+  background: color-mix(in srgb, var(--green) 14%, var(--bg2)) !important;
+  border: 1px solid color-mix(in srgb, var(--green) 36%, var(--border2)) !important;
+  color: var(--text2) !important;
+  border-radius: 18px !important;
+  padding: 12px !important;
+  box-shadow: 0 10px 28px rgba(0,0,0,.12), inset 0 1px 0 rgba(255,255,255,.04) !important;
+}
+body > #food-add-modal.food-add-modal .journal-last-added-inner {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto !important;
+  align-items: center !important;
+  gap: 12px !important;
+}
+body > #food-add-modal.food-add-modal .journal-last-added-info {
+  min-width: 0 !important;
+}
+body > #food-add-modal.food-add-modal .journal-last-added-title {
+  font-size: 13px !important;
+  font-weight: var(--fn-ds-w-bold) !important;
+  line-height: 1.25 !important;
+}
+body > #food-add-modal.food-add-modal .journal-last-added-qty-label {
+  margin-top: 3px !important;
+  font-size: 12px !important;
+  color: var(--text4) !important;
+}
+body > #food-add-modal.food-add-modal .journal-last-added-popup-qty {
+  display: grid !important;
+  grid-template-columns: 36px 84px 36px auto !important;
+  align-items: center !important;
+  gap: 6px !important;
+}
+body > #food-add-modal.food-add-modal .journal-last-added-popup-qty button {
+  width: 36px !important;
+  height: 36px !important;
+  padding: 0 !important;
+  border-radius: 12px !important;
+  font-size: 18px !important;
+  font-weight: var(--fn-ds-w-heavy) !important;
+  line-height: 1 !important;
+  background: color-mix(in srgb, var(--green) 18%, var(--bg2)) !important;
+  border: 1px solid color-mix(in srgb, var(--green) 38%, var(--border2)) !important;
+  color: var(--text) !important;
+}
+body > #food-add-modal.food-add-modal .journal-last-added-popup-qty input {
+  width: 84px !important;
+  height: 36px !important;
+  text-align: center !important;
+  border-radius: 12px !important;
+  border: 1px solid color-mix(in srgb, var(--green) 34%, var(--border2)) !important;
+  background: var(--bg2) !important;
+  color: var(--text) !important;
+  font-weight: var(--fn-ds-w-bold) !important;
+}
+body > #food-add-modal.food-add-modal .journal-last-added-popup-qty span {
+  color: var(--text4) !important;
+  font-size: 12px !important;
+  font-weight: var(--fn-ds-w-semibold) !important;
+  white-space: nowrap !important;
+}
+@media (max-width: 720px) {
+  body > #food-add-modal.food-add-modal .journal-last-added-inner {
+    grid-template-columns: 1fr !important;
+    align-items: stretch !important;
+  }
+  body > #food-add-modal.food-add-modal .journal-last-added-popup-qty {
+    grid-template-columns: 42px minmax(0, 1fr) 42px auto !important;
+  }
+  body > #food-add-modal.food-add-modal .journal-last-added-popup-qty button,
+  body > #food-add-modal.food-add-modal .journal-last-added-popup-qty input {
+    height: 42px !important;
+  }
+  body > #food-add-modal.food-add-modal .journal-last-added-popup-qty button {
+    width: 42px !important;
+  }
+  body > #food-add-modal.food-add-modal .journal-last-added-popup-qty input {
+    width: 100% !important;
+    min-width: 0 !important;
+    font-size: 16px !important;
+  }
+}

@@ -1,0 +1,285 @@
+/*
+ * FoodNote — repas et lignes alimentaires
+ * Rôle : Gérer les groupes de repas, aliments, lignes compactes et boutons rapides du Journal.
+ * Ne doit pas gérer : l’ajout de données ou les calculs nutritionnels.
+ */
+
+html body #page-journal .meal-group.meal-group-collapsible {
+  background: var(--fn-ds-bg) !important;
+  border: 1px solid var(--fn-ds-border) !important;
+  border-radius: 14px !important;
+  margin-bottom: 10px !important;
+  overflow: hidden !important;
+}
+
+html body #page-journal .meal-group.meal-group-collapsible .meal-group-head,
+html body #page-journal .meal-group.meal-group-collapsible .meal-group-body,
+html body #page-journal .meal-group.meal-group-collapsible .meal-group-title,
+html body #page-journal .meal-group.meal-group-collapsible .meal-group-recap,
+html body #page-journal .meal-group.meal-group-collapsible .meal-group-head-right {
+  background: transparent !important;
+  background-image: none !important;
+}
+
+@media (max-width: 560px) {
+  html body #page-journal .food-row-compact {
+    padding: 7px 9px !important;
+    gap: 7px !important;
+    row-gap: 6px !important;
+  }
+  
+  html body #page-journal .food-compact-info {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 6px 8px !important;
+  }
+  html body #page-journal .food-compact-title {
+    flex: 1 0 100%;
+    margin-bottom: 0 !important;
+  }
+  html body #page-journal .food-compact-meta {
+    flex: 0 0 auto;
+    max-width: none !important;
+  }
+  html body #page-journal .food-meal-select {
+    height: 24px !important;
+    padding: 2px 9px !important;
+    font-size: 11px !important;
+  }
+  html body #page-journal .macro-pill {
+    flex: 1 1 auto;
+    gap: 5px !important;
+    margin-top: 0 !important;
+  }
+  
+  html body #page-journal .food-compact-qty { padding: 2px 6px !important; }
+  html body #page-journal .qty-input { padding: 2px 6px !important; }
+  
+  html body #page-journal .food-compact-actions .food-mini-btn {
+    padding: 3px 7px !important;
+    font-size: 11px !important;
+  }
+}
+
+
+@media (max-width: 820px) {
+  html body #page-journal .meal-group.meal-group-collapsible .meal-group-head {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 8px !important;
+  }
+  html body #page-journal .meal-group .meal-group-title { order: 1; flex: 1 1 auto; min-width: 0; }
+  html body #page-journal .meal-group .meal-group-head-right { display: contents !important; }
+  html body #page-journal .meal-group .meal-group-add-btn { order: 2; }
+  html body #page-journal .meal-group .fn-freq-btn { order: 3; }
+  html body #page-journal .meal-group .meal-group-chevron { order: 4; }
+  html body #page-journal .meal-group .meal-group-recap {
+    order: 5;
+    flex: 1 1 100%;
+    width: 100% !important;
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    justify-content: flex-start !important;
+    align-items: center !important;
+    gap: 5px !important;
+    margin: 2px 0 0 !important;
+  }
+  html body #page-journal .meal-group-recap span {
+    display: inline-flex !important;
+    flex: 0 0 auto;
+    width: auto !important;
+    padding: 2px 7px !important;
+    font-size: 10.5px !important;
+    white-space: nowrap !important;
+  }
+}
+
+/* Métadonnées discrètes des aliments du Journal : date/source d’ajout optionnelles. */
+.food-line-meta-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 4px;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1;
+  opacity: .46;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.food-line-meta-btn:hover,
+.food-line-meta-btn:focus-visible,
+.food-line-meta-btn.is-open {
+  opacity: .9;
+  outline: none;
+}
+
+.food-line-meta-popover {
+  position: fixed;
+  z-index: 9999;
+  min-width: 220px;
+  max-width: min(280px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border: 1px solid var(--fn-ds-border, rgba(0, 0, 0, .12));
+  border-radius: 14px;
+  background: var(--fn-ds-surface, var(--card-bg, #fff));
+  color: var(--fn-ds-text, var(--text));
+  box-shadow: 0 18px 48px rgba(46, 40, 30, .18);
+  font-size: 12px;
+}
+
+.food-line-meta-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 7px;
+}
+
+.food-line-meta-popover-head strong {
+  font-size: 12px;
+  color: var(--fn-ds-text-muted, var(--text3));
+  font-weight: 700;
+}
+
+.food-line-meta-close {
+  font-size: 18px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.food-line-meta-list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+}
+
+.food-line-meta-list div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.food-line-meta-list dt {
+  margin: 0;
+  color: var(--fn-ds-text-muted, var(--text3));
+}
+
+.food-line-meta-list dd {
+  margin: 0;
+  color: var(--fn-ds-text, var(--text));
+  font-weight: 700;
+  text-align: right;
+}
+
+@media (max-width: 640px) {
+  .food-line-meta-popover.food-line-meta-popover--mobile {
+    left: 12px;
+    right: 12px;
+    bottom: 14px;
+    top: auto;
+    max-width: none;
+    width: auto;
+  }
+}
+
+/* Indicateur très discret : la quantité a été estimée par une source IA/capture. */
+.food-qty-estimated-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-left: 3px;
+  border-radius: 999px;
+  color: var(--fn-ds-text-muted, var(--text3));
+  font-size: 12px;
+  line-height: 1;
+  opacity: .48;
+  vertical-align: middle;
+}
+
+.food-qty-estimated-indicator:hover {
+  opacity: .82;
+}
+
+/* Retours de sécurité du Journal : annulation suppression + avertissement journée différente. */
+.journal-safety-toast {
+  position: fixed;
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  z-index: 13020;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: min(320px, calc(100vw - 24px));
+  max-width: min(520px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border: 1px solid var(--fn-ds-border, rgba(0, 0, 0, .14));
+  border-radius: 16px;
+  background: var(--fn-ds-surface, var(--card-bg, #fff));
+  color: var(--fn-ds-text, var(--text));
+  box-shadow: 0 18px 48px rgba(46, 40, 30, .22);
+  font-size: 13px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 12px);
+  transition: opacity .18s ease, transform .18s ease;
+}
+
+.journal-safety-toast.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+
+.journal-safety-toast.is-warning {
+  border-color: color-mix(in srgb, var(--fn-ds-warning, #d99100) 42%, var(--fn-ds-border, rgba(0, 0, 0, .14)));
+}
+
+.journal-safety-toast-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.journal-safety-toast-action,
+.journal-safety-toast-close {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.journal-safety-toast-action {
+  color: var(--fn-ds-accent, #1d9e75);
+  font-weight: 800;
+}
+
+.journal-safety-toast-close {
+  color: var(--fn-ds-text-muted, var(--text3));
+  font-size: 18px;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+@media (max-width: 640px) {
+  .journal-safety-toast {
+    left: 12px;
+    right: 12px;
+    bottom: max(72px, calc(env(safe-area-inset-bottom) + 72px));
+    min-width: 0;
+    max-width: none;
+    transform: translateY(12px);
+  }
+  .journal-safety-toast.is-visible {
+    transform: translateY(0);
+  }
+}

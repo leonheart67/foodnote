@@ -1,15 +1,17 @@
-
 {
   "name": "foodnote-server",
-  "version": "0.22.179",
-  "license": "AGPL-3.0-or-later",
+  "version": "0.24.0-beta.1",
   "private": true,
   "type": "commonjs",
   "scripts": {
     "start": "node server.js",
     "postinstall": "node -e \"try{console.log('tesseract.js', require.resolve('tesseract.js'))}catch(e){console.error('tesseract.js absent', e.message)}\"",
-    "check": "node scripts/foodnote-static-check.js",
-    "test": "npm run check"
+    "check": "node scripts/dev/foodnote-static-check.js",
+    "test": "npm run check",
+    "android:sync": "bash scripts/android/build-apk.sh",
+    "ciqual:update": "sh scripts/data/ciqual/update.sh",
+    "off:update": "sh scripts/data/openfoodfacts/update.sh",
+    "data:migrate": "node scripts/runtime/migrate-data-layout.js"
   },
   "dependencies": {
     "better-sqlite3": "^11.10.0",

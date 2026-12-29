@@ -1,0 +1,84 @@
+/*
+ * FoodNote — shell / header / sidebar
+ * Rôle : gérer le shell historique, l’en-tête et la sidebar à leur position d’origine dans la cascade.
+ * Ne doit pas gérer : les styles de pages ; Objectif et Stats ont désormais leurs propriétaires dédiés.
+ */
+
+/*
+ * FoodNote — shell desktop et en-tête mobile
+ * Rôle : Gérer la sidebar desktop, l’en-tête mobile et les alignements de navigation principaux.
+ * Ne doit pas gérer : la barre mobile basse ou les contenus des pages.
+ */
+
+@media (max-width: 480px) {
+  body { font-size: 15px; }
+  .nav { gap: 0.8rem; padding: 0 0.8rem; height: 48px; overflow-x: auto; }
+  .nav-title { display: none; }
+  .nav-tab { font-size: 12px; }
+  .page { padding: 0.8rem; }
+  .card { padding: 1rem; margin-bottom: 0.8rem; }
+  .row2 { grid-template-columns: 1fr 1fr; gap: 8px; }
+
+  
+  .aliment-row { padding: 8px 6px; gap: 4px; min-height: 44px; flex-wrap: wrap; }
+  .aliment-name { font-size: 13px; flex: 1; min-width: 80px; }
+  .macro-pill { font-size: 10px; padding: 1px 5px; order: 10; }
+  .aliment-row.selected .macro-pill { display: block; }
+  .aliment-row:not(.selected) .macro-pill { display: none; }
+  .qty-wrap { gap: 2px; }
+  .qty-input { width: 48px !important; font-size: 13px !important; }
+  .qty-unit { font-size: 10px; }
+
+  
+  .del-btn { width: 26px; height: 26px; font-size: 10px; }
+  .food-actions { width: 100%; justify-content: flex-start; margin-left: 20px; order: 11; gap: 6px; }
+  .food-action-label { display: none; }
+  .food-action-btn { height: 30px; min-width: 36px; padding: 0 8px; }
+  .food-actions-visible { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+  .macro-val { font-size: 17px; }
+
+  
+  .sport-row { gap: 6px; }
+  .sport-row input { width: 60px !important; }
+  .deficit-val { font-size: 15px; }
+
+  
+  .edit-row { gap: 4px; }
+  .edit-row input { min-width: 50px !important; }
+  .edit-lbl { font-size: 10px; }
+}
+
+
+.app-header {
+  padding: 0;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+}
+.app-header-inner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 780px;
+}
+.app-header-text { flex: 1; min-width: 0; }
+.nav { top: 0; }
+
+
+@media (min-width: 481px) {
+  .app-title { font-size: 15px; }
+}
+.sidebar { flex-direction: column; }
+.sb-logo-icon { justify-content: center; flex-shrink: 0; }
+.sb-item { color: var(--text3); cursor: pointer; border-left: 2px solid transparent; }
+.sb-item:hover { background: var(--bg); color: var(--text); }
+.sb-item i { font-size: 16px; flex-shrink: 0; }
+.sb-sub-item { display: block; padding: 5px 14px 5px 40px; font-size: 12px; color: var(--text3); cursor: pointer; }
+.sb-sub-item:hover { color: var(--text); }
+.sb-sub-item.active { color: var(--green); font-weight: var(--fn-ds-w-medium); }
+.sb-avatar { justify-content: center; flex-shrink: 0; }
+.main-wrap { margin-left: 220px; flex: 1; flex-direction: column; }
+.sb-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.3); z-index: 150; }
+.sb-toggle { position: fixed; top: 12px; left: 12px; z-index: 300; width: 36px; height: 36px; cursor: pointer; align-items: center; justify-content: center; font-size: 18px; }
+@media (max-width: 700px) {
+  .sidebar { transform: translateX(-220px); }
+  .main-wrap { margin-left: 0; }
+}

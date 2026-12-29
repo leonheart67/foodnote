@@ -1,0 +1,17 @@
+/*
+ * FoodNote — Noms alternatifs d’aliments
+ * Rôle : style du panneau Bases de données de fusion / suppression des noms alternatifs.
+ * Gère : disposition du formulaire, groupes d’alias et boutons internes.
+ * Ne doit pas gérer : logique de fusion, persistance des aliments ou structure du panneau.
+ * Le DOM historique #variants-root est conservé comme point de montage pendant la migration.
+ */
+
+#variants-root .fna-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+#variants-root select { padding: .4rem; border-radius: .5rem; min-width: 150px; max-width: 100%; }
+#variants-root .fna-msg { margin-top: .45rem; min-height: 1em; }
+#variants-root .fna-groups { margin-top: 1rem; display: flex; flex-direction: column; gap: .6rem; }
+#variants-root .fna-group { padding: .55rem .65rem; border: 1px solid var(--fn-border,#e3e3e3); border-radius: .6rem; }
+#variants-root .fna-main { margin-bottom: .35rem; }
+#variants-root .fna-list { display: flex; flex-direction: column; gap: .3rem; padding-left: .4rem; }
+#variants-root .fna-item { display: flex; align-items: center; gap: .6rem; justify-content: space-between; }
+#variants-root .fna-item .fn-btn { padding: .12rem .55rem; font-size: .8rem; }

@@ -1,0 +1,103 @@
+/*
+ * FoodNote — thème de la page Récap
+ * Rôle : Gérer la couche de thème propre à la page Récap extraite de l’ancien fichier de design global.
+ * Ne doit pas gérer : les tokens globaux, la page Objectif, le Journal, les calculs de récapitulatif ou la logique JavaScript.
+ *
+ * Migration : ce bloc conserve volontairement sa position historique dans la cascade.
+ * Les valeurs n’ont pas été modifiées lors de l’extraction.
+ */
+
+html body #page-recap.active,
+html body #page-recap.page.active {
+  display: block !important;
+  width: min(100%, var(--fn-ds-content-width)) !important;
+  max-width: var(--fn-ds-content-width) !important;
+  margin-inline: auto !important;
+  padding-top: 30px !important;
+  background: transparent !important;
+  color: var(--fn-ds-text) !important;
+}
+html body #page-recap > .fn-ui-page,
+html body #page-recap > .fn-ui-recap-page {
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+html body #page-recap .fn-ui-panel,
+html body #page-recap .fn-ui-panel-pad,
+html body #page-recap .recap-trend-column,
+html body #page-recap .recap-trend-card,
+html body #page-recap .recap-advice-board,
+html body #page-recap .recap-advice-card,
+html body #page-recap .recap-advice-group,
+html body #page-recap .recap-advice-summary,
+html body #page-recap .recap-empty-note,
+html body #page-recap .fn-ui-tile,
+html body #page-recap .fn-ui-smart-badge,
+html body #page-recap .journal-dashboard-badge,
+html body #page-recap .recap-badge-compact {
+  background: var(--fn-ds-surface) !important;
+  color: var(--fn-ds-text) !important;
+  border: 1px solid var(--fn-ds-border) !important;
+  border-radius: var(--fn-ds-radius-lg) !important;
+  box-shadow: none !important;
+}
+html body #page-recap .fn-ui-panel,
+html body #page-recap .fn-ui-panel-pad {
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 0 16px !important;
+  padding: 24px !important;
+}
+html body #page-recap .recap-trends,
+html body #page-recap .recap-trend-panels,
+html body #page-recap .recap-trend-grid,
+html body #page-recap .recap-advice-groups,
+html body #page-recap .fn-ui-metric-grid,
+html body #page-recap .foodnote-smart-dashboard-grid,
+html body #page-recap .foodnote-smart-dashboard-metrics {
+  width: 100% !important;
+  max-width: none !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+html body #page-recap .recap-trend-grid,
+html body #page-recap .fn-ui-metric-grid,
+html body #page-recap .foodnote-smart-dashboard-grid {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 12px !important;
+}
+html body #page-recap .recap-trend-tab,
+html body #page-recap .fn-ui-chip,
+html body #page-recap .recap-badge-compact {
+  background: var(--fn-ds-surface-soft) !important;
+  color: var(--fn-ds-text-soft) !important;
+  border: 1px solid var(--fn-ds-border) !important;
+  box-shadow: none !important;
+}
+html body #page-recap .recap-trend-tab.active,
+html body #page-recap .fn-ui-button-primary {
+  background: var(--fn-ds-accent-soft) !important;
+  color: var(--fn-ds-accent-strong) !important;
+  border-color: transparent !important;
+}
+html body #page-recap .fn-ui-title,
+html body #page-recap .recap-trend-column-head b,
+html body #page-recap .recap-advice-title b,
+html body #page-recap .recap-advice-group-head b,
+html body #page-recap .recap-trend-values strong {
+  color: var(--fn-ds-text) !important;
+}
+html body #page-recap .fn-ui-sub,
+html body #page-recap .recap-trend-column-head span,
+html body #page-recap .recap-advice-title span,
+html body #page-recap .recap-advice-group-head span,
+html body #page-recap .recap-trend-values span,
+html body #page-recap .recap-advice-summary-meta,
+html body #page-recap .recap-advice-empty {
+  color: var(--fn-ds-muted) !important;
+}

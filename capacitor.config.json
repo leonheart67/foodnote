@@ -1,0 +1,13 @@
+{
+  "appId": "ovh.albo.foodnote",
+  "appName": "FoodNote",
+  "webDir": "public",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}

@@ -1,33 +1,55 @@
+/*
+ * FoodNote — serveur principal SQLite / API locale.
+ * Rôle : exposer les API HTTP, gérer la base SQLite FoodNote, les imports locaux
+ *        CIQUAL/OpenFoodFacts, les sauvegardes et les données utilisateur.
+ * Gère : routes Express, accès SQLite, opérations serveur longues via scripts dédiés.
+ * Ne doit pas gérer : rendu visuel frontend, logique d'affichage CSS/JS, ni état UI client.
+ */
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const Database = require('better-sqlite3');
+const { createDataPaths, ensureDataLayout, migrateLegacyDataLayout } = require('./scripts/runtime/data-layout');
 let mqttLib = null;
 try { mqttLib = require('mqtt'); } catch (_) { mqttLib = null; }
+
+// Erreurs volontairement ignorées (fichier absent, nettoyage best-effort…).
+// FOODNOTE_DEBUG=1 les affiche dans les logs Docker.
+function swallow(tag, err) {
+  if (process.env.FOODNOTE_DEBUG === '1') console.warn('[foodnote] ignoré', tag, err && err.message ? err.message : err);
+}
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = process.env.DATA_DIR || '/data';
-const PUBLIC_DIR = process.env.PUBLIC_DIR || '/app/public';
-const DB_FILE = path.join(DATA_DIR, 'foodnote.db');
-const LEGACY_DATA_FILE = path.join(DATA_DIR, 'journal.json');
-const OFF_DB = path.join(DATA_DIR, 'off.db');
-const AUTO_BACKUP_DIR = path.join(DATA_DIR, 'auto_backups');
+const PUBLIC_DIR = process.env.PUBLIC_DIR || path.join(__dirname, 'public');
+const SCRIPTS_DIR = path.join(__dirname, 'scripts');
+const CIQUAL_SCRIPTS_DIR = path.join(SCRIPTS_DIR, 'data', 'ciqual');
+const OFF_SCRIPTS_DIR = path.join(SCRIPTS_DIR, 'data', 'openfoodfacts');
+const DATA_PATHS = createDataPaths(DATA_DIR);
+// Migration idempotente avant toute ouverture SQLite : l'ancien /data plat est
+// transformé vers le layout v2 sans écrasement. Un conflit de DB arrête le démarrage.
+migrateLegacyDataLayout(DATA_PATHS);
+ensureDataLayout(DATA_PATHS);
+const DB_FILE = DATA_PATHS.appDb;
+const LEGACY_DATA_FILE = DATA_PATHS.legacyJournal;
+const OFF_DB = DATA_PATHS.offDb;
+const AUTO_BACKUP_DIR = DATA_PATHS.autoBackupDir;
 const AUTO_BACKUP_SETTINGS_KEY = 'auto_backup_daily';
 const DEFAULT_USER_ID = process.env.FOODNOTE_DEFAULT_USER || 'default';
 const OFFLINE_MODE = process.env.FOODNOTE_OFFLINE_MODE === '1';
-const APP_VERSION = '0.22.179';
-const APP_LABEL = process.env.FOODNOTE_APP_LABEL || 'FoodNote beta 0.22.179';
-const APP_BUILD = 'foodnote_beta_0_22_179_capture_search_select_qty_fix_20260530';
+// Source unique de la version : package.json (le client 90-diagnostics.js et docker-compose.yml doivent suivre ; vérifié par foodnote-static-check).
+const APP_VERSION = require('./package.json').version;
+const APP_LABEL = process.env.FOODNOTE_APP_LABEL || `FoodNote ${APP_VERSION}`;
+const APP_BUILD = 'foodnote_beta_0_22_179_photo_groq_nutri_v4_force_batch_20260531';
 const FOODNOTE_DEBUG_SYNC = process.env.FOODNOTE_DEBUG_SYNC === '1';
 const APP_RELEASE = 'Refactor code journal : sélections date via refresh centralisé';
 
 function ensureDir(dir) {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 }
-ensureDir(DATA_DIR);
 
 const db = new Database(DB_FILE);
 db.pragma('journal_mode = WAL');
@@ -103,10 +125,28 @@ CREATE TABLE IF NOT EXISTS secrets (
   FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS groq_usage_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  day_key TEXT NOT NULL,
+  feature TEXT NOT NULL DEFAULT 'IA',
+  model TEXT NOT NULL,
+  prompt_tokens INTEGER NOT NULL DEFAULT 0,
+  completion_tokens INTEGER NOT NULL DEFAULT 0,
+  total_tokens INTEGER NOT NULL DEFAULT 0,
+  image_bytes INTEGER NOT NULL DEFAULT 0,
+  rate_limit_json TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_groq_usage_user_day ON groq_usage_events(user_id, day_key, model);
+CREATE INDEX IF NOT EXISTS idx_groq_usage_created ON groq_usage_events(user_id, created_at);
+
 CREATE TABLE IF NOT EXISTS foods (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id TEXT NOT NULL,
   name TEXT NOT NULL,
+  brand TEXT DEFAULT '',
   kcal100 REAL DEFAULT 0,
   prot100 REAL DEFAULT 0,
   gluc100 REAL DEFAULT 0,
@@ -122,6 +162,7 @@ CREATE TABLE IF NOT EXISTS food_deletions (
   user_id TEXT NOT NULL,
   name_key TEXT NOT NULL,
   name TEXT NOT NULL,
+  brand TEXT DEFAULT '',
   deleted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id, name_key),
   FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -158,6 +199,7 @@ CREATE TABLE IF NOT EXISTS entry_foods (
   entry_id INTEGER NOT NULL,
   food_id INTEGER,
   name_snapshot TEXT NOT NULL,
+  brand_snapshot TEXT DEFAULT '',
   qty REAL DEFAULT 0,
   unit TEXT DEFAULT 'g',
   kcal REAL DEFAULT 0,
@@ -165,6 +207,14 @@ CREATE TABLE IF NOT EXISTS entry_foods (
   gluc REAL DEFAULT 0,
   lip REAL DEFAULT 0,
   meal TEXT DEFAULT 'none',
+  created_at TEXT,
+  source TEXT,
+  source_detail TEXT,
+  quantity_estimated INTEGER,
+  saved_to_base INTEGER,
+  modified_at TEXT,
+  modified_summary TEXT,
+  modified_scope TEXT,
   FOREIGN KEY(entry_id) REFERENCES entries(id) ON DELETE CASCADE,
   FOREIGN KEY(food_id) REFERENCES foods(id) ON DELETE SET NULL
 );
@@ -177,6 +227,22 @@ CREATE TABLE IF NOT EXISTS sports (
   kcal_h REAL DEFAULT 0,
   total REAL DEFAULT 0,
   FOREIGN KEY(entry_id) REFERENCES entries(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS measurements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  date TEXT NOT NULL,
+  bras REAL,
+  taille REAL,
+  hanches REAL,
+  poitrine REAL,
+  cuisse REAL,
+  mollet REAL,
+  notes TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(user_id, date),
+  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS phases (
@@ -242,6 +308,9 @@ CREATE TABLE IF NOT EXISTS recipes (
   raw_scan_text TEXT,
   ai_estimation_json TEXT,
   notes TEXT,
+  nutrition_override TEXT,
+  variants_json TEXT NOT NULL DEFAULT '[]',
+  default_variant_id TEXT NOT NULL DEFAULT 'base',
   raw_json TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -279,12 +348,54 @@ function ensureColumn(table, column, definition) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
   if (!cols.includes(column)) db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`).run();
 }
+ensureColumn('foods', 'brand', "TEXT DEFAULT ''");
 ensureColumn('foods', 'unit', "TEXT DEFAULT 'g'");
 ensureColumn('foods', 'unit_weight', 'REAL');
 ensureColumn('foods', 'unit_label', 'TEXT');
+ensureColumn('entry_foods', 'brand_snapshot', "TEXT DEFAULT ''");
 ensureColumn('entry_foods', 'unit_weight', 'REAL');
 ensureColumn('entry_foods', 'unit_label', 'TEXT');
 ensureColumn('entry_foods', 'line_uid', 'TEXT');
+ensureColumn('entry_foods', 'created_at', 'TEXT');
+ensureColumn('entry_foods', 'source', 'TEXT');
+ensureColumn('entry_foods', 'source_detail', 'TEXT');
+ensureColumn('entry_foods', 'quantity_estimated', 'INTEGER');
+ensureColumn('entry_foods', 'saved_to_base', 'INTEGER');
+ensureColumn('entry_foods', 'modified_at', 'TEXT');
+ensureColumn('entry_foods', 'modified_summary', 'TEXT');
+ensureColumn('entry_foods', 'modified_scope', 'TEXT');
+ensureColumn('food_deletions', 'brand', "TEXT DEFAULT ''");
+try {
+  // Migration vers l'identité nom + marque. Les anciens tombstones ne contenaient
+  // que le nom : on les convertit en « nom + marque vide » pour préserver leur effet.
+  const sep = String.fromCharCode(31);
+  const rows = db.prepare("SELECT user_id, name_key, name, COALESCE(brand,'') AS brand FROM food_deletions").all();
+  const del = db.prepare('DELETE FROM food_deletions WHERE user_id=? AND name_key=?');
+  const ins = db.prepare(`
+    INSERT INTO food_deletions (user_id, name_key, name, brand, deleted_at)
+    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(user_id, name_key) DO UPDATE SET name=excluded.name, brand=excluded.brand
+  `);
+  const tx = db.transaction(() => {
+    for (const row of rows) {
+      if (String(row.name_key || '').includes(sep)) continue;
+      const nameKey = String(row.name || '').trim().toLowerCase();
+      const brandKey = String(row.brand || '').trim().toLowerCase();
+      if (!nameKey) continue;
+      const nextKey = nameKey + sep + brandKey;
+      del.run(row.user_id, row.name_key);
+      ins.run(row.user_id, nextKey, row.name || '', row.brand || '');
+    }
+  });
+  tx();
+} catch (e) {
+  console.warn('[FoodNote] migration tombstones nom+marque impossible', e.message);
+}
+try {
+  db.prepare("UPDATE entry_foods SET source=NULL WHERE lower(COALESCE(source, '')) IN ('journal_replay', '__journalreplay', 'replay_journal')").run();
+} catch (e) {
+  console.warn('[FoodNote] nettoyage source interne entry_foods impossible', e.message);
+}
 
 function foodnoteRoundGramQty(n) {
   const v = Number(n);
@@ -329,6 +440,9 @@ ensureColumn('recipes', 'creation_source', "TEXT DEFAULT 'manual'");
 ensureColumn('recipes', 'is_ai_estimated', 'INTEGER DEFAULT 0');
 ensureColumn('recipes', 'raw_scan_text', 'TEXT');
 ensureColumn('recipes', 'ai_estimation_json', 'TEXT');
+ensureColumn('recipes', 'nutrition_override', 'TEXT');
+ensureColumn('recipes', 'variants_json', "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn('recipes', 'default_variant_id', "TEXT NOT NULL DEFAULT 'base'");
 
 // Migrations douces pour les bases FoodNote déjà existantes.
 // IMPORTANT v11.61 : on ne force plus la colonne entries.revision.
@@ -394,6 +508,15 @@ ensureColumn('data_anomalies', 'detected_value', 'TEXT');
 ensureColumn('data_anomalies', 'status', "TEXT DEFAULT 'open'");
 ensureColumn('data_anomalies', 'raw_json', 'TEXT');
 ensureColumn('data_anomalies', 'updated_at', 'TEXT');
+
+ensureColumn('groq_usage_events', 'day_key', "TEXT DEFAULT ''");
+ensureColumn('groq_usage_events', 'feature', "TEXT DEFAULT 'IA'");
+ensureColumn('groq_usage_events', 'model', "TEXT DEFAULT 'unknown'");
+ensureColumn('groq_usage_events', 'prompt_tokens', 'INTEGER DEFAULT 0');
+ensureColumn('groq_usage_events', 'completion_tokens', 'INTEGER DEFAULT 0');
+ensureColumn('groq_usage_events', 'total_tokens', 'INTEGER DEFAULT 0');
+ensureColumn('groq_usage_events', 'image_bytes', 'INTEGER DEFAULT 0');
+ensureColumn('groq_usage_events', 'rate_limit_json', 'TEXT');
 
 function hashToken(token) {
   return crypto.createHash('sha256').update(String(token)).digest('hex');
@@ -517,7 +640,8 @@ function upsertNormalizedEntry(userId, entry) {
   const existingFoodsForEntry = existingEntryForSport
     ? db.prepare(`
         SELECT id AS entryFoodId, id AS entry_food_id, line_uid, name_snapshot AS nom, qty, unit AS unite,
-               unit_weight AS poidsUnite, unit_label AS uniteLabel, kcal, prot, gluc, lip, meal
+               unit_weight AS poidsUnite, unit_label AS uniteLabel, kcal, prot, gluc, lip, meal,
+               created_at, source, source_detail, quantity_estimated, saved_to_base, modified_at, modified_summary, modified_scope
         FROM entry_foods
         WHERE entry_id=?
         ORDER BY id
@@ -608,7 +732,7 @@ function upsertNormalizedEntry(userId, entry) {
   if (shouldReplaceFoods) {
     db.prepare('DELETE FROM entry_foods WHERE entry_id=?').run(entryId);
     const foodCols = getSqliteColumnSet('entry_foods');
-    const requestedFoodCols = ['entry_id', 'food_id', 'line_uid', 'name_snapshot', 'qty', 'unit', 'unit_weight', 'unit_label', 'kcal', 'prot', 'gluc', 'lip', 'meal'];
+    const requestedFoodCols = ['entry_id', 'food_id', 'line_uid', 'name_snapshot', 'brand_snapshot', 'qty', 'unit', 'unit_weight', 'unit_label', 'kcal', 'prot', 'gluc', 'lip', 'meal', 'created_at', 'source', 'source_detail', 'quantity_estimated', 'saved_to_base', 'modified_at', 'modified_summary', 'modified_scope'];
     const insertFoodCols = requestedFoodCols.filter(c => foodCols.has(c));
     const foodSql = `INSERT INTO entry_foods (${insertFoodCols.join(', ')}) VALUES (${insertFoodCols.map(() => '?').join(', ')})`;
     const insertFood = db.prepare(foodSql);
@@ -621,6 +745,7 @@ function upsertNormalizedEntry(userId, entry) {
         food_id: cleaned.food_id,
         line_uid: cleaned.line_uid,
         name_snapshot: cleaned.nom,
+        brand_snapshot: cleaned.brand || '',
         qty: cleaned.qty,
         unit: 'g',
         unit_weight: null,
@@ -629,7 +754,15 @@ function upsertNormalizedEntry(userId, entry) {
         prot: cleaned.prot,
         gluc: cleaned.gluc,
         lip: cleaned.lip,
-        meal: cleaned.meal
+        meal: cleaned.meal,
+        created_at: cleaned.created_at || null,
+        source: cleaned.source || null,
+        source_detail: cleaned.source_detail || null,
+        quantity_estimated: cleaned.quantity_estimated,
+        saved_to_base: cleaned.saved_to_base,
+        modified_at: cleaned.modified_at || null,
+        modified_summary: cleaned.modified_summary || null,
+        modified_scope: cleaned.modified_scope || null
       };
       insertFood.run(...insertFoodCols.map(c => foodData[c]));
     }
@@ -853,8 +986,15 @@ function upsertProfileTargetsForUser(userId, targets, source = 'profile_json') {
 function persistProfileWithTargets(userId, profile, source = 'profile_json') {
   const jsonTargets = profileTargetSnapshot(profile);
   let sqlTargets = getProfileTargetsForUser(userId);
-  if (!sqlTargets && jsonTargets) sqlTargets = upsertProfileTargetsForUser(userId, jsonTargets, source);
-  const finalTargets = sqlTargets || jsonTargets;
+  // Si le client demande explicitement d'appliquer une cible (objectif adaptatif),
+  // on écrase la cible SQL figée au lieu de la conserver. Sinon le SQL existant prime.
+  const forceTarget = profile && (profile.applyTarget === true || profile.cibleSource === 'adaptive');
+  if (forceTarget && jsonTargets) {
+    sqlTargets = upsertProfileTargetsForUser(userId, jsonTargets, 'adaptive');
+  } else if (!sqlTargets && jsonTargets) {
+    sqlTargets = upsertProfileTargetsForUser(userId, jsonTargets, source);
+  }
+  const finalTargets = (forceTarget && jsonTargets) ? jsonTargets : (sqlTargets || jsonTargets);
   const finalProfile = applyTargetsToProfile(profile, finalTargets);
   if (finalTargets) {
     db.prepare('UPDATE profiles SET data_json=?, updated_at=CURRENT_TIMESTAMP WHERE user_id=?')
@@ -1072,7 +1212,8 @@ function serverCleanEntryFoodRow(row) {
     poidsUnite: null,
     unit_weight: null,
     uniteLabel: '',
-    unit_label: ''
+    unit_label: '',
+    source: foodnoteCleanEntryFoodSource(row.source) || null
   };
 }
 
@@ -1080,6 +1221,8 @@ function foodToApi(row) {
   return serverCleanUnitForApi({
     id: row.id,
     nom: row.name,
+    marque: row.brand || '',
+    brand: row.brand || '',
     kcal100: Number(row.kcal100 || 0),
     prot100: Number(row.prot100 || 0),
     gluc100: Number(row.gluc100 || 0),
@@ -1401,6 +1544,7 @@ function recoveredFoodsFromEntries(userId, limit = 500) {
     SELECT
       LOWER(TRIM(COALESCE(ef.name_snapshot, ''))) AS key_name,
       MAX(TRIM(COALESCE(ef.name_snapshot, ''))) AS name,
+      MAX(TRIM(COALESCE(ef.brand_snapshot, ''))) AS brand,
       MAX(COALESCE(ef.unit, 'g')) AS unit,
       MAX(ef.unit_weight) AS unit_weight,
       MAX(COALESCE(ef.unit_label, '')) AS unit_label,
@@ -1416,7 +1560,7 @@ function recoveredFoodsFromEntries(userId, limit = 500) {
     FROM entry_foods AS ef
     WHERE ef.entry_id IN (SELECT e.id FROM entries AS e WHERE e.user_id = ?)
       AND TRIM(COALESCE(ef.name_snapshot, '')) != ''
-    GROUP BY LOWER(TRIM(COALESCE(ef.name_snapshot, '')))
+    GROUP BY LOWER(TRIM(COALESCE(ef.name_snapshot, ''))), LOWER(TRIM(COALESCE(ef.brand_snapshot, '')))
     ORDER BY uses DESC, name ASC
     LIMIT ?
   `).all(userId, safeLimit);
@@ -1426,6 +1570,7 @@ function recoveredFoodsFromEntries(userId, limit = 500) {
     const out = {
       id: -100000 - i,
       name: r.name,
+      brand: r.brand || '',
       kcal100: hasG ? Math.round(Number(r.kcal100_g) * 10) / 10 : Math.round(Number(r.sample_kcal || 0) * 10) / 10,
       prot100: hasG ? Math.round(Number(r.prot100_g || 0) * 10) / 10 : Math.round(Number(r.sample_prot || 0) * 10) / 10,
       gluc100: hasG ? Math.round(Number(r.gluc100_g || 0) * 10) / 10 : Math.round(Number(r.sample_gluc || 0) * 10) / 10,
@@ -1443,23 +1588,23 @@ function recoveredFoodsFromEntries(userId, limit = 500) {
     out.unit_weight = cleaned.unit_weight == null ? null : cleaned.unit_weight;
     out.unit_label = cleaned.unit_label || '';
     return out;
-  }).filter(f => f.name && Number(f.kcal100 || 0) >= 0 && !deletedNames.has(foodNameKeyForDb(f.name)));
+  }).filter(f => f.name && Number(f.kcal100 || 0) >= 0 && !deletedNames.has(foodIdentityKeyForDb(f.name, f.brand)));
 }
 
 function rebuildFoodsFromEntries(userId) {
   const recovered = recoveredFoodsFromEntries(userId, 1000).filter(f => Number(f.kcal100 || 0) > 0 || Number(f.prot100 || 0) > 0 || Number(f.gluc100 || 0) > 0 || Number(f.lip100 || 0) > 0);
-  const existingNames = new Set(db.prepare('SELECT LOWER(TRIM(name)) AS name FROM foods WHERE user_id=?').all(userId).map(r => r.name));
+  const existingKeys = new Set(db.prepare('SELECT name, brand FROM foods WHERE user_id=?').all(userId).map(r => foodIdentityKeyForDb(r.name, r.brand)));
   const ins = db.prepare(`
-    INSERT INTO foods (user_id, name, kcal100, prot100, gluc100, lip100, unit, unit_weight, unit_label, source, favorite, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'recovered_from_entries', 0, CURRENT_TIMESTAMP)
+    INSERT INTO foods (user_id, name, brand, kcal100, prot100, gluc100, lip100, unit, unit_weight, unit_label, source, favorite, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'recovered_from_entries', 0, CURRENT_TIMESTAMP)
   `);
   let inserted = 0;
   const tx = db.transaction(() => {
     for (const f of recovered) {
-      const key = String(f.name || '').trim().toLowerCase();
-      if (!key || existingNames.has(key)) continue;
-      ins.run(userId, f.name, f.kcal100, f.prot100, f.gluc100, f.lip100, f.unit || 'g', f.unit_weight, f.unit_label || '');
-      existingNames.add(key);
+      const key = foodIdentityKeyForDb(f.name, f.brand);
+      if (!key || existingKeys.has(key)) continue;
+      ins.run(userId, f.name, f.brand || '', f.kcal100, f.prot100, f.gluc100, f.lip100, f.unit || 'g', f.unit_weight, f.unit_label || '');
+      existingKeys.add(key);
       inserted++;
     }
   });
@@ -1473,6 +1618,7 @@ function foodPayloadToDb(food) {
   const out = {
     id: food.id === undefined || food.id === null || food.id === '' ? null : Number(food.id),
     name,
+    brand: String(food.marque || food.brand || food.brands || '').trim().slice(0, 120),
     kcal100: Number(food.kcal100 ?? food.kcalPer100 ?? 0) || 0,
     prot100: Number(food.prot100 ?? food.protPer100 ?? 0) || 0,
     gluc100: Number(food.gluc100 ?? food.glucPer100 ?? 0) || 0,
@@ -1502,10 +1648,11 @@ const replaceFoodsForUser = db.transaction((userId, foods) => {
   }
 
   const insertWithId = db.prepare(`
-    INSERT INTO foods (id, user_id, name, kcal100, prot100, gluc100, lip100, unit, unit_weight, unit_label, source, favorite, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    INSERT INTO foods (id, user_id, name, brand, kcal100, prot100, gluc100, lip100, unit, unit_weight, unit_label, source, favorite, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
     ON CONFLICT(id) DO UPDATE SET
       name=excluded.name,
+      brand=excluded.brand,
       kcal100=excluded.kcal100,
       prot100=excluded.prot100,
       gluc100=excluded.gluc100,
@@ -1518,16 +1665,16 @@ const replaceFoodsForUser = db.transaction((userId, foods) => {
       updated_at=CURRENT_TIMESTAMP
   `);
   const insertNoId = db.prepare(`
-    INSERT INTO foods (user_id, name, kcal100, prot100, gluc100, lip100, unit, unit_weight, unit_label, source, favorite, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    INSERT INTO foods (user_id, name, brand, kcal100, prot100, gluc100, lip100, unit, unit_weight, unit_label, source, favorite, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
   `);
 
   for (const f of normalized) {
-    clearFoodDeletionTombstone(userId, f.name);
+    clearFoodDeletionTombstone(userId, f.name, f.brand);
     if (Number.isFinite(f.id)) {
-      insertWithId.run(f.id, userId, f.name, f.kcal100, f.prot100, f.gluc100, f.lip100, f.unit, f.unit_weight, f.unit_label, f.source, f.favorite);
+      insertWithId.run(f.id, userId, f.name, f.brand, f.kcal100, f.prot100, f.gluc100, f.lip100, f.unit, f.unit_weight, f.unit_label, f.source, f.favorite);
     } else {
-      insertNoId.run(userId, f.name, f.kcal100, f.prot100, f.gluc100, f.lip100, f.unit, f.unit_weight, f.unit_label, f.source, f.favorite);
+      insertNoId.run(userId, f.name, f.brand, f.kcal100, f.prot100, f.gluc100, f.lip100, f.unit, f.unit_weight, f.unit_label, f.source, f.favorite);
     }
   }
   return normalized.length;
@@ -1536,23 +1683,35 @@ const replaceFoodsForUser = db.transaction((userId, foods) => {
 function foodNameKeyForDb(name) {
   return String(name || '').trim().toLowerCase();
 }
+function foodBrandKeyForDb(brand) {
+  return String(brand || '').trim().toLowerCase();
+}
+// Identité fonctionnelle d'une fiche personnelle : nom + marque.
+// La marque vide reste compatible avec toutes les fiches historiques.
+function foodIdentityKeyForDb(name, brand) {
+  const nameKey = foodNameKeyForDb(name);
+  if (!nameKey) return '';
+  return nameKey + '\u001f' + foodBrandKeyForDb(brand);
+}
 
-function addFoodDeletionTombstone(userId, name) {
+function addFoodDeletionTombstone(userId, name, brand = '') {
   const cleanName = String(name || '').trim();
-  const key = foodNameKeyForDb(cleanName);
+  const cleanBrand = String(brand || '').trim();
+  const key = foodIdentityKeyForDb(cleanName, cleanBrand);
   if (!userId || !key) return false;
   db.prepare(`
-    INSERT INTO food_deletions (user_id, name_key, name, deleted_at)
-    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+    INSERT INTO food_deletions (user_id, name_key, name, brand, deleted_at)
+    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
     ON CONFLICT(user_id, name_key) DO UPDATE SET
       name=excluded.name,
+      brand=excluded.brand,
       deleted_at=CURRENT_TIMESTAMP
-  `).run(userId, key, cleanName);
+  `).run(userId, key, cleanName, cleanBrand);
   return true;
 }
 
-function clearFoodDeletionTombstone(userId, name) {
-  const key = foodNameKeyForDb(name);
+function clearFoodDeletionTombstone(userId, name, brand = '') {
+  const key = foodIdentityKeyForDb(name, brand);
   if (!userId || !key) return 0;
   return db.prepare('DELETE FROM food_deletions WHERE user_id=? AND name_key=?').run(userId, key).changes || 0;
 }
@@ -1566,25 +1725,25 @@ function getFoodDeletionKeySet(userId) {
 }
 
 const mergeFoodsForUser = db.transaction((userId, foods) => {
-  // Sauvegarde protectrice : le client n'est pas toujours une copie complète de la base
-  // (chargement différé, cache local volontairement réduit, WebView mobile). Donc ce mode
-  // ajoute/met à jour, mais ne supprime jamais les aliments absents du payload.
+  // Sauvegarde protectrice : le client n'est pas toujours une copie complète de la base.
+  // L'identité d'une fiche est (nom + marque) ; deux marques peuvent donc partager le même nom.
   const normalized = normalizeFoodsPayload(foods).map(foodPayloadToDb).filter(Boolean);
   const updateById = db.prepare(`
     UPDATE foods SET
-      name=?, kcal100=?, prot100=?, gluc100=?, lip100=?, unit=?, unit_weight=?, unit_label=?, source=?, favorite=?, updated_at=CURRENT_TIMESTAMP
+      name=?, brand=?, kcal100=?, prot100=?, gluc100=?, lip100=?, unit=?, unit_weight=?, unit_label=?, source=?, favorite=?, updated_at=CURRENT_TIMESTAMP
     WHERE user_id=? AND id=?
   `);
-  const updateByName = db.prepare(`
+  const updateByIdentity = db.prepare(`
     UPDATE foods SET
       kcal100=?, prot100=?, gluc100=?, lip100=?, unit=?, unit_weight=?, unit_label=?, source=?, favorite=?, updated_at=CURRENT_TIMESTAMP
-    WHERE user_id=? AND LOWER(TRIM(name))=?
+    WHERE user_id=? AND LOWER(TRIM(name))=? AND LOWER(TRIM(COALESCE(brand,'')))=?
   `);
   const insertWithId = db.prepare(`
-    INSERT INTO foods (id, user_id, name, kcal100, prot100, gluc100, lip100, unit, unit_weight, unit_label, source, favorite, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    INSERT INTO foods (id, user_id, name, brand, kcal100, prot100, gluc100, lip100, unit, unit_weight, unit_label, source, favorite, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
     ON CONFLICT(id) DO UPDATE SET
       name=excluded.name,
+      brand=excluded.brand,
       kcal100=excluded.kcal100,
       prot100=excluded.prot100,
       gluc100=excluded.gluc100,
@@ -1597,36 +1756,42 @@ const mergeFoodsForUser = db.transaction((userId, foods) => {
       updated_at=CURRENT_TIMESTAMP
   `);
   const insertNoId = db.prepare(`
-    INSERT INTO foods (user_id, name, kcal100, prot100, gluc100, lip100, unit, unit_weight, unit_label, source, favorite, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    INSERT INTO foods (user_id, name, brand, kcal100, prot100, gluc100, lip100, unit, unit_weight, unit_label, source, favorite, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
   `);
   const existingById = db.prepare('SELECT id FROM foods WHERE user_id=? AND id=?');
-  const existingByName = db.prepare('SELECT id FROM foods WHERE user_id=? AND LOWER(TRIM(name))=? ORDER BY id LIMIT 1');
+  const existingByIdentity = db.prepare(`
+    SELECT id FROM foods
+    WHERE user_id=? AND LOWER(TRIM(name))=? AND LOWER(TRIM(COALESCE(brand,'')))=?
+    ORDER BY id LIMIT 1
+  `);
 
   let inserted = 0;
   let updated = 0;
-  const seenNames = new Set();
+  const seenKeys = new Set();
   for (const f of normalized) {
-    const key = foodNameKeyForDb(f.name);
-    if (!key || seenNames.has(key)) continue;
-    seenNames.add(key);
-    clearFoodDeletionTombstone(userId, f.name);
+    const identity = foodIdentityKeyForDb(f.name, f.brand);
+    if (!identity || seenKeys.has(identity)) continue;
+    seenKeys.add(identity);
+    clearFoodDeletionTombstone(userId, f.name, f.brand);
 
     if (Number.isFinite(f.id) && existingById.get(userId, f.id)) {
-      const info = updateById.run(f.name, f.kcal100, f.prot100, f.gluc100, f.lip100, f.unit, f.unit_weight, f.unit_label, f.source, f.favorite, userId, f.id);
+      const info = updateById.run(f.name, f.brand, f.kcal100, f.prot100, f.gluc100, f.lip100, f.unit, f.unit_weight, f.unit_label, f.source, f.favorite, userId, f.id);
       updated += info.changes || 0;
       continue;
     }
 
-    const byName = existingByName.get(userId, key);
-    if (byName) {
-      const info = updateByName.run(f.kcal100, f.prot100, f.gluc100, f.lip100, f.unit, f.unit_weight, f.unit_label, f.source, f.favorite, userId, key);
+    const nameKey = foodNameKeyForDb(f.name);
+    const brandKey = foodBrandKeyForDb(f.brand);
+    const byIdentity = existingByIdentity.get(userId, nameKey, brandKey);
+    if (byIdentity) {
+      const info = updateByIdentity.run(f.kcal100, f.prot100, f.gluc100, f.lip100, f.unit, f.unit_weight, f.unit_label, f.source, f.favorite, userId, nameKey, brandKey);
       updated += info.changes || 0;
       continue;
     }
 
-    if (Number.isFinite(f.id)) insertWithId.run(f.id, userId, f.name, f.kcal100, f.prot100, f.gluc100, f.lip100, f.unit, f.unit_weight, f.unit_label, f.source, f.favorite);
-    else insertNoId.run(userId, f.name, f.kcal100, f.prot100, f.gluc100, f.lip100, f.unit, f.unit_weight, f.unit_label, f.source, f.favorite);
+    if (Number.isFinite(f.id)) insertWithId.run(f.id, userId, f.name, f.brand, f.kcal100, f.prot100, f.gluc100, f.lip100, f.unit, f.unit_weight, f.unit_label, f.source, f.favorite);
+    else insertNoId.run(userId, f.name, f.brand, f.kcal100, f.prot100, f.gluc100, f.lip100, f.unit, f.unit_weight, f.unit_label, f.source, f.favorite);
     inserted++;
   }
   return { received: normalized.length, inserted, updated };
@@ -1675,7 +1840,7 @@ function migrateLegacyJournal() {
     setState(DEFAULT_USER_ID, 'data', legacy);
     normalizeAllEntries(DEFAULT_USER_ID, legacy);
     const date = new Date().toISOString().split('T')[0];
-    const backup = path.join(DATA_DIR, `journal_migrated_${date}.json`);
+    const backup = path.join(DATA_PATHS.legacyBackupDir, `journal_migrated_${date}.json`);
     if (!fs.existsSync(backup)) fs.copyFileSync(LEGACY_DATA_FILE, backup);
     console.log(`Ancien journal.json migré vers SQLite (${DB_FILE}). Backup: ${backup}`);
   }
@@ -1724,6 +1889,19 @@ try {
 
 app.use(express.json({ limit: '25mb' }));
 
+// Contexte fournisseur IA par requête : l'en-tête x-foodnote-ai-provider
+// (envoyé par le client selon le réglage « Choix de l'IA ») prime sur l'env.
+// Tout le reste (URL, modèle, clé) lit foodnoteAiProvider() -> aucune autre
+// modification nécessaire dans les handlers.
+app.use((req, res, next) => {
+  let providerId = '';
+  try {
+    const raw = String(req.headers['x-foodnote-ai-provider'] || '').trim().toLowerCase();
+    if (raw === 'groq' || raw === 'mistral') providerId = raw;
+  } catch (e) { swallow('server:1894', e); }
+  foodnoteAiCtx.run({ providerId }, next);
+});
+
 // ── FoodNote — MQTT / Home Assistant ───────────
 function envFlag(value, defaultValue = false) {
   if (value === undefined || value === null || value === '') return !!defaultValue;
@@ -1751,7 +1929,7 @@ function foodnoteDateInTimezone(d = new Date()) {
       year: 'numeric', month: '2-digit', day: '2-digit'
     }).formatToParts(d).reduce((acc, p) => { acc[p.type] = p.value; return acc; }, {});
     if (parts.year && parts.month && parts.day) return `${parts.year}-${parts.month}-${parts.day}`;
-  } catch (_) {}
+  } catch (_) { swallow('server:1925', _); }
   return foodnoteLocalDateStamp(d);
 }
 const FOODNOTE_MQTT_CONFIG = {
@@ -2112,9 +2290,9 @@ function foodnoteStabilityDbInfo() {
       size = st.size;
       mtime = st.mtime.toISOString();
     }
-  } catch (_) {}
+  } catch (_) { swallow('server:2286', _); }
   return {
-    file: 'data/foodnote.db',
+    file: 'data/app/foodnote.db',
     path: DB_FILE,
     exists: fs.existsSync(DB_FILE),
     wal_exists: fs.existsSync(DB_FILE + '-wal'),
@@ -2147,7 +2325,7 @@ function foodnoteStabilityStatusForUser(userId) {
     last_write: getMetaValue('stability_last_write', null),
     last_checkpoint: getMetaValue('stability_last_checkpoint', null),
     auto_backup: {
-      folder: 'data/auto_backups',
+      folder: 'data/backups/auto',
       count: backups.length,
       latest: latestBackup,
       last: getMetaValue('auto_backup_last', null),
@@ -2344,6 +2522,103 @@ function normalizeRecipeIngredientPayload(item) {
   assertEntryFoodLineAllowed({ nom: out.name, qty: grams || out.qty || 1, unite: 'g', kcal: out.kcal, prot: out.prot, gluc: out.gluc, lip: out.lip });
   return out;
 }
+function recipeNormalizeOverride(v) {
+  if (v == null || v === '') return null;
+  let o = v;
+  if (typeof v === 'string') { try { o = JSON.parse(v); } catch (_) { return null; } }
+  if (!o || typeof o !== 'object') return null;
+  const k = recipeRoundKcal(recipeNum(o.kcal100, 0));
+  const p = recipeRound1(recipeNum(o.prot100, 0));
+  const g = recipeRound1(recipeNum(o.gluc100, 0));
+  const l = recipeRound1(recipeNum(o.lip100, 0));
+  if (k <= 0 && p <= 0 && g <= 0 && l <= 0) return null;
+  return JSON.stringify({ kcal100: k, prot100: p, gluc100: g, lip100: l });
+}
+// Applique un override /100g (si présent) au résultat mappé : force les /100g,
+// recalcule les totaux depuis le poids final, et laisse les ingrédients intacts.
+function applyRecipeOverride(out, rawOverride) {
+  let ov = rawOverride;
+  if (typeof ov === 'string') { try { ov = JSON.parse(ov); } catch (_) { ov = null; } }
+  if (!ov || typeof ov !== 'object') { out.nutrition_override = null; return out; }
+  const w = Number(out.total_weight || 0);
+  const portions = Math.max(0.1, Number(out.portions || 1));
+  out.kcal100 = recipeRoundKcal(recipeNum(ov.kcal100, 0));
+  out.prot100 = recipeRound1(recipeNum(ov.prot100, 0));
+  out.gluc100 = recipeRound1(recipeNum(ov.gluc100, 0));
+  out.lip100 = recipeRound1(recipeNum(ov.lip100, 0));
+  out.kcal_total = recipeRoundKcal(out.kcal100 * w / 100);
+  out.prot_total = recipeRound1(out.prot100 * w / 100);
+  out.gluc_total = recipeRound1(out.gluc100 * w / 100);
+  out.lip_total = recipeRound1(out.lip100 * w / 100);
+  out.nutrition_per_portion = {
+    kcal: recipeRoundKcal(out.kcal_total / portions),
+    prot: recipeRound1(out.prot_total / portions),
+    gluc: recipeRound1(out.gluc_total / portions),
+    lip: recipeRound1(out.lip_total / portions)
+  };
+  out.nutrition_override = { kcal100: out.kcal100, prot100: out.prot100, gluc100: out.gluc100, lip100: out.lip100 };
+  return out;
+}
+function recipeVariantId(v, index = 0) {
+  const raw = String(v?.id || `variant_${index + 1}`).trim().replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 64);
+  return (!raw || raw === 'base') ? `variant_${index + 1}` : raw;
+}
+function normalizeRecipeVariantPayload(body, index = 0) {
+  if (!body || typeof body !== 'object') return null;
+  const ingredients = (Array.isArray(body.ingredients) ? body.ingredients : []).map(normalizeRecipeIngredientPayload).filter(Boolean);
+  const totals = ingredients.reduce((acc, it) => {
+    acc.kcal += Number(it.kcal || 0); acc.prot += Number(it.prot || 0); acc.gluc += Number(it.gluc || 0); acc.lip += Number(it.lip || 0);
+    return acc;
+  }, { kcal:0, prot:0, gluc:0, lip:0 });
+  let totalWeight = recipeNum(body.total_weight ?? body.totalWeight, 0);
+  if (!totalWeight) totalWeight = ingredients.reduce((sum, it) => sum + (it.unit !== 'g' && it.unit_weight > 0 ? it.qty * it.unit_weight : it.qty), 0);
+  const portions = Math.max(0.1, recipeNum(body.portions, 1) || 1);
+  const overrideRaw = recipeNormalizeOverride(body.nutrition_override ?? body.nutritionOverride);
+  let override = null;
+  if (overrideRaw) { try { override = JSON.parse(overrideRaw); } catch (_) { swallow('server:2571', _); } }
+  let kcal100 = totalWeight > 0 ? totals.kcal * 100 / totalWeight : recipeNum(body.kcal100, 0);
+  let prot100 = totalWeight > 0 ? totals.prot * 100 / totalWeight : recipeNum(body.prot100, 0);
+  let gluc100 = totalWeight > 0 ? totals.gluc * 100 / totalWeight : recipeNum(body.gluc100, 0);
+  let lip100 = totalWeight > 0 ? totals.lip * 100 / totalWeight : recipeNum(body.lip100, 0);
+  if (override) { kcal100 = override.kcal100; prot100 = override.prot100; gluc100 = override.gluc100; lip100 = override.lip100; }
+  const kcalTotal = override ? kcal100 * totalWeight / 100 : totals.kcal;
+  const protTotal = override ? prot100 * totalWeight / 100 : totals.prot;
+  const glucTotal = override ? gluc100 * totalWeight / 100 : totals.gluc;
+  const lipTotal = override ? lip100 * totalWeight / 100 : totals.lip;
+  return {
+    id: recipeVariantId(body, index),
+    name: String(body.name || body.label || `Variante ${index + 2}`).trim().slice(0, 120) || `Variante ${index + 2}`,
+    portions,
+    total_weight: recipeRound1(totalWeight),
+    totalWeight: recipeRound1(totalWeight),
+    kcal_total: recipeRoundKcal(kcalTotal), prot_total: recipeRound1(protTotal), gluc_total: recipeRound1(glucTotal), lip_total: recipeRound1(lipTotal),
+    kcal100: recipeRoundKcal(kcal100), prot100: recipeRound1(prot100), gluc100: recipeRound1(gluc100), lip100: recipeRound1(lip100),
+    nutrition_override: override,
+    nutrition_per_portion: {
+      kcal: recipeRoundKcal(kcalTotal / portions), prot: recipeRound1(protTotal / portions), gluc: recipeRound1(glucTotal / portions), lip: recipeRound1(lipTotal / portions)
+    },
+    ingredients
+  };
+}
+function normalizeRecipeVariants(raw) {
+  let list = raw;
+  if (typeof raw === 'string') { try { list = JSON.parse(raw); } catch (_) { list = []; } }
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  return list.map((v, i) => normalizeRecipeVariantPayload(v, i)).filter(v => {
+    if (!v || seen.has(v.id)) return false;
+    seen.add(v.id); return true;
+  });
+}
+function recipeVariantForUse(recipe, variantId) {
+  const variants = Array.isArray(recipe?.variants) ? recipe.variants : [];
+  const wanted = String(variantId || recipe?.default_variant_id || 'base');
+  if (wanted !== 'base') {
+    const found = variants.find(v => String(v.id) === wanted);
+    if (found) return { ...found, _variant_id: found.id, _variant_name: found.name };
+  }
+  return { ...recipe, _variant_id:'base', _variant_name:'Classique' };
+}
 function normalizeRecipePayload(body) {
   const name = String(body?.name || body?.nom || '').trim();
   if (!name) throw foodnoteBadRequest('Nom de recette obligatoire.');
@@ -2363,6 +2638,9 @@ function normalizeRecipePayload(body) {
   const lip100 = totalWeight > 0 ? totals.lip * 100 / totalWeight : recipeNum(body.lip100, 0);
   const recipeFood = { nom: name, kcal100, prot100, gluc100, lip100, unite:'g' };
   assertFoodPer100Allowed(recipeFood);
+  const variants = normalizeRecipeVariants(body.variants || []);
+  let defaultVariantId = String(body.default_variant_id || body.defaultVariantId || 'base');
+  if (defaultVariantId !== 'base' && !variants.some(v => String(v.id) === defaultVariantId)) defaultVariantId = 'base';
   return {
     id: body?.id == null || body.id === '' ? null : Number(body.id),
     name,
@@ -2384,6 +2662,10 @@ function normalizeRecipePayload(body) {
     raw_scan_text: String(body.raw_scan_text || body.rawScanText || '').slice(0, 20000),
     ai_estimation_json: (() => { try { return typeof body.ai_estimation_json === 'string' ? body.ai_estimation_json.slice(0, 60000) : JSON.stringify(body.ai_estimation_json || body.aiEstimation || null); } catch(_) { return ''; } })(),
     notes: String(body.notes || '').slice(0, 4000),
+    nutrition_override: recipeNormalizeOverride(body.nutrition_override ?? body.nutritionOverride),
+    variants,
+    variants_json: JSON.stringify(variants),
+    default_variant_id: defaultVariantId,
     raw_json: JSON.stringify({ ...body, photo_data: body?.photo_data ? '[stored]' : undefined, photoData: body?.photoData ? '[stored]' : undefined, photo: body?.photo ? '[stored]' : undefined }),
     ingredients
   };
@@ -2438,6 +2720,8 @@ function recipeToApi(row, includeIngredients = true) {
     rawScanText: row.raw_scan_text || '',
     ai_estimation_json: row.ai_estimation_json || '',
     notes: row.notes || '',
+    variants: normalizeRecipeVariants(row.variants_json || '[]'),
+    default_variant_id: String(row.default_variant_id || 'base'),
     created_at: row.created_at,
     updated_at: row.updated_at,
     nutrition_per_portion: {
@@ -2450,19 +2734,24 @@ function recipeToApi(row, includeIngredients = true) {
   if (includeIngredients) {
     out.ingredients = db.prepare('SELECT * FROM recipe_ingredients WHERE recipe_id=? ORDER BY id').all(row.id).map(recipeIngredientToApi);
   }
+  if (out.default_variant_id !== 'base' && !out.variants.some(v => String(v.id) === out.default_variant_id)) out.default_variant_id = 'base';
+  applyRecipeOverride(out, row.nutrition_override);
   return out;
 }
 function recipeAsFoodItem(recipe) {
-  const perPortionWeight = recipe.total_weight > 0 && recipe.portions > 0 ? recipe.total_weight / recipe.portions : null;
+  const use = recipeVariantForUse(recipe, recipe.default_variant_id);
+  const perPortionWeight = use.total_weight > 0 && use.portions > 0 ? use.total_weight / use.portions : null;
+  const variantCount = 1 + (Array.isArray(recipe.variants) ? recipe.variants.length : 0);
   return {
     id: 'recipe_' + recipe.id,
     recipe_id: recipe.id,
+    variant_id: use._variant_id,
     nom: recipe.name,
     name: recipe.name,
-    kcal100: Number(recipe.kcal100 || 0),
-    prot100: Number(recipe.prot100 || 0),
-    gluc100: Number(recipe.gluc100 || 0),
-    lip100: Number(recipe.lip100 || 0),
+    kcal100: Number(use.kcal100 || 0),
+    prot100: Number(use.prot100 || 0),
+    gluc100: Number(use.gluc100 || 0),
+    lip100: Number(use.lip100 || 0),
     unite: perPortionWeight ? 'portion' : 'g',
     unit: perPortionWeight ? 'portion' : 'g',
     poidsUnite: perPortionWeight ? recipeRound1(perPortionWeight) : null,
@@ -2470,9 +2759,9 @@ function recipeAsFoodItem(recipe) {
     uniteLabel: perPortionWeight ? 'portion' : '',
     unit_label: perPortionWeight ? 'portion' : '',
     source: 'recipe',
-    meta: `Recette · ${recipe.portions || 1} portion(s) · ${recipe.total_weight || 0}g`,
-    portions: recipe.portions,
-    total_weight: recipe.total_weight,
+    meta: `Recette${variantCount > 1 ? ` · ${variantCount} variantes · ${use._variant_name} par défaut` : ''} · ${use.portions || 1} portion(s) · ${use.total_weight || 0}g`,
+    portions: use.portions,
+    total_weight: use.total_weight,
     photo_data: recipe.photo_data || ''
   };
 }
@@ -2482,8 +2771,8 @@ function listRecipesForUser(userId, query = {}) {
   const params = [userId];
   let where = 'WHERE user_id=?';
   if (q) {
-    where += ' AND LOWER(name) LIKE ?';
-    params.push('%' + q.toLowerCase() + '%');
+    where += " AND (LOWER(name) LIKE ? OR LOWER(COALESCE(variants_json,'')) LIKE ?)";
+    params.push('%' + q.toLowerCase() + '%', '%' + q.toLowerCase() + '%');
   }
   params.push(limit);
   const rows = db.prepare(`SELECT * FROM recipes ${where} ORDER BY updated_at DESC, LOWER(name) ASC LIMIT ?`).all(...params);
@@ -2497,15 +2786,15 @@ function saveRecipeForUser(userId, payload) {
       const exists = db.prepare('SELECT id FROM recipes WHERE user_id=? AND id=?').get(userId, recipeId);
       if (!exists) throw foodnoteBadRequest('Recette introuvable.');
       db.prepare(`
-        UPDATE recipes SET name=?, description=?, photo_data=?, portions=?, total_weight=?, kcal_total=?, prot_total=?, gluc_total=?, lip_total=?, kcal100=?, prot100=?, gluc100=?, lip100=?, source=?, creation_source=?, is_ai_estimated=?, raw_scan_text=?, ai_estimation_json=?, notes=?, raw_json=?, updated_at=CURRENT_TIMESTAMP
+        UPDATE recipes SET name=?, description=?, photo_data=?, portions=?, total_weight=?, kcal_total=?, prot_total=?, gluc_total=?, lip_total=?, kcal100=?, prot100=?, gluc100=?, lip100=?, source=?, creation_source=?, is_ai_estimated=?, raw_scan_text=?, ai_estimation_json=?, notes=?, nutrition_override=?, variants_json=?, default_variant_id=?, raw_json=?, updated_at=CURRENT_TIMESTAMP
         WHERE user_id=? AND id=?
-      `).run(recipe.name, recipe.description, recipe.photo_data, recipe.portions, recipe.total_weight, recipe.kcal_total, recipe.prot_total, recipe.gluc_total, recipe.lip_total, recipe.kcal100, recipe.prot100, recipe.gluc100, recipe.lip100, recipe.source, recipe.creation_source, recipe.is_ai_estimated, recipe.raw_scan_text, recipe.ai_estimation_json, recipe.notes, recipe.raw_json, userId, recipeId);
+      `).run(recipe.name, recipe.description, recipe.photo_data, recipe.portions, recipe.total_weight, recipe.kcal_total, recipe.prot_total, recipe.gluc_total, recipe.lip_total, recipe.kcal100, recipe.prot100, recipe.gluc100, recipe.lip100, recipe.source, recipe.creation_source, recipe.is_ai_estimated, recipe.raw_scan_text, recipe.ai_estimation_json, recipe.notes, recipe.nutrition_override, recipe.variants_json, recipe.default_variant_id, recipe.raw_json, userId, recipeId);
       db.prepare('DELETE FROM recipe_ingredients WHERE recipe_id=?').run(recipeId);
     } else {
       const info = db.prepare(`
-        INSERT INTO recipes (user_id, name, description, photo_data, portions, total_weight, kcal_total, prot_total, gluc_total, lip_total, kcal100, prot100, gluc100, lip100, source, creation_source, is_ai_estimated, raw_scan_text, ai_estimation_json, notes, raw_json, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-      `).run(userId, recipe.name, recipe.description, recipe.photo_data, recipe.portions, recipe.total_weight, recipe.kcal_total, recipe.prot_total, recipe.gluc_total, recipe.lip_total, recipe.kcal100, recipe.prot100, recipe.gluc100, recipe.lip100, recipe.source, recipe.creation_source, recipe.is_ai_estimated, recipe.raw_scan_text, recipe.ai_estimation_json, recipe.notes, recipe.raw_json);
+        INSERT INTO recipes (user_id, name, description, photo_data, portions, total_weight, kcal_total, prot_total, gluc_total, lip_total, kcal100, prot100, gluc100, lip100, source, creation_source, is_ai_estimated, raw_scan_text, ai_estimation_json, notes, nutrition_override, variants_json, default_variant_id, raw_json, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      `).run(userId, recipe.name, recipe.description, recipe.photo_data, recipe.portions, recipe.total_weight, recipe.kcal_total, recipe.prot_total, recipe.gluc_total, recipe.lip_total, recipe.kcal100, recipe.prot100, recipe.gluc100, recipe.lip100, recipe.source, recipe.creation_source, recipe.is_ai_estimated, recipe.raw_scan_text, recipe.ai_estimation_json, recipe.notes, recipe.nutrition_override, recipe.variants_json, recipe.default_variant_id, recipe.raw_json);
       recipeId = info.lastInsertRowid;
     }
     const ins = db.prepare(`
@@ -2556,21 +2845,24 @@ app.post('/api/recipes/:id/add-to-entry', requireUser, (req, res) => {
   try {
     const row = db.prepare('SELECT * FROM recipes WHERE user_id=? AND id=?').get(req.foodnoteUserId, req.params.id);
     if (!row) return res.status(404).json({ ok:false, error:'Recette introuvable' });
-    const recipe = recipeToApi(row, false);
+    const recipe = recipeToApi(row, true);
+    const use = recipeVariantForUse(recipe, req.body?.variant_id || req.body?.variantId || recipe.default_variant_id);
     const date = String(req.body?.date || '').slice(0, 10);
     if (!date) return res.status(400).json({ ok:false, error:'date obligatoire' });
-    const qty = recipeNum(req.body?.qty, (recipe.total_weight && recipe.portions ? recipe.total_weight / recipe.portions : 100)) || 100;
+    const qty = recipeNum(req.body?.qty, (use.total_weight && use.portions ? use.total_weight / use.portions : 100)) || 100;
     const food = {
-      nom: recipe.name,
+      nom: use._variant_id === 'base' ? recipe.name : `${recipe.name} · ${use._variant_name}`,
       qty,
       unite: 'g',
-      kcal: recipeRoundKcal(recipe.kcal100 * qty / 100),
-      prot: recipeRound1(recipe.prot100 * qty / 100),
-      gluc: recipeRound1(recipe.gluc100 * qty / 100),
-      lip: recipeRound1(recipe.lip100 * qty / 100),
+      kcal: recipeRoundKcal(use.kcal100 * qty / 100),
+      prot: recipeRound1(use.prot100 * qty / 100),
+      gluc: recipeRound1(use.gluc100 * qty / 100),
+      lip: recipeRound1(use.lip100 * qty / 100),
       meal: req.body?.meal || 'lunch',
       source: 'recipe',
-      recipeId: recipe.id
+      source_detail: use._variant_id === 'base' ? 'Classique' : use._variant_name,
+      recipeId: recipe.id,
+      recipeVariantId: use._variant_id
     };
     const existingRow = db.prepare('SELECT * FROM entries WHERE user_id=? AND date=?').get(req.foodnoteUserId, date);
     const existing = existingRow ? entryToApi(existingRow, true) : null;
@@ -2710,7 +3002,7 @@ function restoreJsonBackupForUser(userId, payload) {
 function buildJsonMigrationBackupForUser(userId) {
   const entryRows = db.prepare('SELECT * FROM entries WHERE user_id=? ORDER BY date DESC').all(userId);
   const journal_entries = entryRows.map(e => entryToApi(e, true));
-  const bdd_aliments = db.prepare('SELECT * FROM foods WHERE user_id=? ORDER BY name COLLATE NOCASE').all(userId).map(foodToApi);
+  const bdd_aliments = db.prepare('SELECT * FROM foods WHERE user_id=? ORDER BY name COLLATE NOCASE, brand COLLATE NOCASE').all(userId).map(foodToApi);
   const unit_weights = db.prepare('SELECT * FROM food_unit_weights WHERE user_id=? ORDER BY label COLLATE NOCASE').all(userId).map(unitWeightToApi);
   const recipes = listRecipesForUser(userId, {}).recipes;
   const profilePayload = buildProfileResponseForUser(userId);
@@ -2723,7 +3015,7 @@ function buildJsonMigrationBackupForUser(userId) {
   return {
     version: 4,
     type: 'foodnote-json-migration-export',
-    note: 'Export JSON serveur depuis SQLite. La sauvegarde complète officielle reste le fichier SQLite data/foodnote.db.',
+    note: 'Export JSON serveur depuis SQLite. La sauvegarde complète officielle reste le fichier SQLite data/app/foodnote.db.',
     exportedAt: new Date().toISOString(),
     profile,
     phases,
@@ -2760,7 +3052,7 @@ app.get('/api/backup/json', requireUser, (req, res) => {
 
 app.get('/api/backup/sqlite', requireUser, async (req, res) => {
   try {
-    ensureDir(DATA_DIR);
+    ensureDir(DATA_PATHS.tmpDir);
 
     // Important avec SQLite en WAL : avant de servir une sauvegarde UI,
     // on force un checkpoint puis on crée une copie cohérente via l'API backup.
@@ -2771,7 +3063,7 @@ app.get('/api/backup/sqlite', requireUser, async (req, res) => {
 
     const counts = sqliteCountsForUser(req.foodnoteUserId);
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const tmpFile = path.join(DATA_DIR, `foodnote_backup_${stamp}.db`);
+    const tmpFile = path.join(DATA_PATHS.tmpDir, `foodnote_backup_${stamp}.db`);
     await db.backup(tmpFile);
 
     // Vérification rapide de la copie générée avant téléchargement.
@@ -2786,7 +3078,7 @@ app.get('/api/backup/sqlite', requireUser, async (req, res) => {
     }
 
     res.download(tmpFile, `foodnote_${new Date().toISOString().slice(0,10)}.db`, (err) => {
-      try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch (_) {}
+      try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch (_) { swallow('server:3074', _); }
       if (err && !res.headersSent) res.status(500).json({ ok:false, error: err.message });
     });
   } catch (e) {
@@ -2802,10 +3094,11 @@ app.post('/api/restore/sqlite', requireUser, express.raw({ type: ['application/o
     if (!req.body || !Buffer.isBuffer(req.body) || req.body.length < 1024) {
       return res.status(400).json({ ok:false, error:'Fichier SQLite invalide ou vide.' });
     }
-    ensureDir(DATA_DIR);
+    ensureDir(DATA_PATHS.tmpDir);
+    ensureDir(DATA_PATHS.manualBackupDir);
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    tmpFile = path.join(DATA_DIR, `foodnote_restore_upload_${stamp}.db`);
-    currentBackup = path.join(DATA_DIR, `foodnote_before_restore_${stamp}.db`);
+    tmpFile = path.join(DATA_PATHS.tmpDir, `foodnote_restore_upload_${stamp}.db`);
+    currentBackup = path.join(DATA_PATHS.manualBackupDir, `foodnote_before_restore_${stamp}.db`);
     fs.writeFileSync(tmpFile, req.body);
 
     // Validation du fichier uploadé avant remplacement.
@@ -2829,20 +3122,20 @@ app.post('/api/restore/sqlite', requireUser, express.raw({ type: ['application/o
     uploaded.close();
 
     // Sauvegarde de sécurité de la base actuelle avant remplacement.
-    try { db.pragma('wal_checkpoint(FULL)'); } catch (_) {}
+    try { db.pragma('wal_checkpoint(FULL)'); } catch (_) { swallow('server:3118', _); }
     try { await db.backup(currentBackup); } catch (e) {
       console.warn('[FoodNote Restore SQLite] Backup pré-restore impossible, copie brute tentée:', e.message);
       if (fs.existsSync(DB_FILE)) fs.copyFileSync(DB_FILE, currentBackup);
     }
 
     // On ferme SQLite puis on remplace le fichier. Le conteneur redémarre via restart: unless-stopped.
-    try { db.close(); } catch (_) {}
+    try { db.close(); } catch (_) { swallow('server:3125', _); }
     for (const suffix of ['', '-wal', '-shm']) {
       const f = DB_FILE + suffix;
-      try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch (_) {}
+      try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch (_) { swallow('server:3128', _); }
     }
     fs.copyFileSync(tmpFile, DB_FILE);
-    try { fs.unlinkSync(tmpFile); } catch (_) {}
+    try { fs.unlinkSync(tmpFile); } catch (_) { swallow('server:3131', _); }
 
     res.json({
       ok: true,
@@ -2853,7 +3146,7 @@ app.post('/api/restore/sqlite', requireUser, express.raw({ type: ['application/o
     });
     setTimeout(() => process.exit(0), 700);
   } catch (e) {
-    try { if (tmpFile && fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch (_) {}
+    try { if (tmpFile && fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch (_) { swallow('server:3142', _); }
     res.status(400).json({ ok:false, error:e.message });
   }
 });
@@ -2914,7 +3207,7 @@ function normalizeAutoBackupSettings(value) {
     hour,
     minute,
     keep,
-    folder: 'data/auto_backups'
+    folder: 'data/backups/auto'
   };
 }
 function getAutoBackupSettingsForUser(userId) {
@@ -2939,7 +3232,7 @@ function listAutoBackups() {
       const st = fs.statSync(full);
       return {
         name,
-        path: `data/auto_backups/${name}`,
+        path: `data/backups/auto/${name}`,
         size: st.size,
         sizeMb: Math.round((st.size / 1024 / 1024) * 100) / 100,
         mtime: st.mtime.toISOString()
@@ -2978,7 +3271,7 @@ async function createAutoSQLiteBackup(reason = 'auto', options = {}) {
     ok: true,
     reason,
     name: path.basename(outFile),
-    path: `data/auto_backups/${path.basename(outFile)}`,
+    path: `data/backups/auto/${path.basename(outFile)}`,
     createdAt: new Date().toISOString(),
     entries,
     keep,
@@ -3021,41 +3314,6 @@ async function checkAutoBackupSchedule() {
     autoBackupRunning = false;
   }
 }
-
-app.get('/api/auto-backup/status', requireUser, (req, res) => {
-  try {
-    res.json({
-      ok: true,
-      settings: getAutoBackupSettingsForUser(req.foodnoteUserId),
-      enabledGlobal: !!getEnabledAutoBackupConfig(),
-      last: getMetaValue('auto_backup_last', null),
-      lastError: getMetaValue('auto_backup_last_error', null),
-      backups: listAutoBackups()
-    });
-  } catch (e) {
-    res.status(500).json({ ok:false, error:e.message });
-  }
-});
-
-app.post('/api/auto-backup/settings', requireUser, (req, res) => {
-  try {
-    const settings = setAutoBackupSettingsForUser(req.foodnoteUserId, req.body || {});
-    res.json({ ok:true, settings, backups:listAutoBackups(), last:getMetaValue('auto_backup_last', null) });
-    setTimeout(() => checkAutoBackupSchedule().catch(e => console.error('[FoodNote AutoBackup] check après réglage:', e.message)), 250);
-  } catch (e) {
-    res.status(500).json({ ok:false, error:e.message });
-  }
-});
-
-app.post('/api/auto-backup/run', requireUser, async (req, res) => {
-  try {
-    const settings = getAutoBackupSettingsForUser(req.foodnoteUserId);
-    const result = await createAutoSQLiteBackup('manual-ui', settings);
-    res.json({ ok:true, result, settings, backups:listAutoBackups() });
-  } catch (e) {
-    res.status(500).json({ ok:false, error:e.message });
-  }
-});
 
 app.get('/api/admin/rebuild-days', requireUser, (req, res) => {
   res.status(405).json({
@@ -3146,7 +3404,7 @@ app.get('/api/data', requireUser, (req, res) => {
       }
     };
     if (!light) {
-      const foodsRows = db.prepare('SELECT * FROM foods WHERE user_id=? ORDER BY favorite DESC, LOWER(name) ASC').all(req.foodnoteUserId);
+      const foodsRows = db.prepare(`SELECT * FROM foods WHERE user_id=? ORDER BY favorite DESC, LOWER(name) ASC, LOWER(COALESCE(brand,'')) ASC`).all(req.foodnoteUserId);
       const nativeFoods = foodsRows.map(foodToApi);
       payload.bdd_aliments = nativeFoods.length ? nativeFoods : (Array.isArray(state.bdd_aliments) ? state.bdd_aliments : []);
     }
@@ -3177,7 +3435,7 @@ app.get('/api/data/structured', requireUser, (req, res) => {
     const entries = db.prepare(`
       SELECT * FROM entries WHERE user_id=? ORDER BY date DESC
     `).all(req.foodnoteUserId).map(e => {
-      const aliments = db.prepare('SELECT name_snapshot AS nom, qty, unit AS unite, unit_weight AS poidsUnite, unit_label AS uniteLabel, kcal, prot, gluc, lip, meal FROM entry_foods WHERE entry_id=? ORDER BY id').all(e.id).map(serverCleanEntryFoodRow);
+      const aliments = db.prepare('SELECT name_snapshot AS nom, qty, unit AS unite, unit_weight AS poidsUnite, unit_label AS uniteLabel, kcal, prot, gluc, lip, meal, created_at, source, source_detail, quantity_estimated, saved_to_base, modified_at, modified_summary, modified_scope FROM entry_foods WHERE entry_id=? ORDER BY id').all(e.id).map(serverCleanEntryFoodRow);
       const sports = db.prepare('SELECT name AS nom, hours AS heures, kcal_h AS kcalH, total FROM sports WHERE entry_id=? ORDER BY id').all(e.id);
       return {
         id: e.id,
@@ -3262,6 +3520,33 @@ app.post('/api/profile', requireUser, (req, res) => {
     const payload = buildProfileResponseForUser(req.foodnoteUserId);
     res.json({ ok:true, ...payload });
   } catch(e) { res.status(500).json({ error:e.message }); }
+});
+
+// ── Mensurations (suivi hebdomadaire) ──────────────────────
+app.get('/api/measurements', requireUser, (req, res) => {
+  const rows = db.prepare('SELECT date, bras, taille, hanches, poitrine, cuisse, mollet, notes, updated_at FROM measurements WHERE user_id=? ORDER BY date DESC').all(req.foodnoteUserId);
+  res.json({ ok: true, measurements: rows });
+});
+app.get('/api/measurements/:date', requireUser, (req, res) => {
+  const row = db.prepare('SELECT date, bras, taille, hanches, poitrine, cuisse, mollet, notes FROM measurements WHERE user_id=? AND date=?').get(req.foodnoteUserId, req.params.date);
+  res.json({ ok: true, measurement: row || null });
+});
+app.post('/api/measurements', requireUser, (req, res) => {
+  try {
+    const b = req.body || {};
+    const date = String(b.date || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Date invalide' });
+    const num = v => (v === '' || v == null) ? null : Number(v);
+    db.prepare(`
+      INSERT INTO measurements (user_id, date, bras, taille, hanches, poitrine, cuisse, mollet, notes, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(user_id, date) DO UPDATE SET
+        bras=excluded.bras, taille=excluded.taille, hanches=excluded.hanches,
+        poitrine=excluded.poitrine, cuisse=excluded.cuisse, mollet=excluded.mollet,
+        notes=excluded.notes, updated_at=CURRENT_TIMESTAMP
+    `).run(req.foodnoteUserId, date, num(b.bras), num(b.taille), num(b.hanches), num(b.poitrine), num(b.cuisse), num(b.mollet), b.notes || null);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 app.get('/api/admin/rebuild-profile', requireUser, (req, res) => {
@@ -3529,7 +3814,7 @@ async function runOCROnSingleImage(imagePath, psm = '6') {
     await execFileText('tesseract', args, { timeout: 30000, maxBuffer: 4 * 1024 * 1024 });
     const txtFile = outBase + '.txt';
     const text = fs.existsSync(txtFile) ? fs.readFileSync(txtFile, 'utf8') : '';
-    try { if (fs.existsSync(txtFile)) fs.unlinkSync(txtFile); } catch(e) {}
+    try { if (fs.existsSync(txtFile)) fs.unlinkSync(txtFile); } catch (e) { swallow('server:3810', e); }
     return { engine: 'native-tesseract', text };
   } catch(nativeErr) {
     try {
@@ -3702,7 +3987,7 @@ async function runNutritionOCR(imagePath, mode = 'balanced') {
   } finally {
     for (const v of variants) {
       if (v.temporary) {
-        try { if (fs.existsSync(v.path)) fs.unlinkSync(v.path); } catch(e) {}
+        try { if (fs.existsSync(v.path)) fs.unlinkSync(v.path); } catch (e) { swallow('server:3983', e); }
       }
     }
   }
@@ -3732,7 +4017,7 @@ app.get('/api/ocr/status', requireUser, async (req, res) => {
   } catch(e) { out.errors.push('package.json: ' + (e.message || String(e))); }
   try {
     out.node_modules_tesseractjs = fs.existsSync(path.join(__dirname, 'node_modules', 'tesseract.js'));
-  } catch(e) {}
+  } catch (e) { swallow('server:4013', e); }
   try {
     const v = await execFileText('tesseract', ['--version'], { timeout: 8000, maxBuffer: 1024 * 1024 });
     out.native_tesseract = true;
@@ -3776,7 +4061,7 @@ app.post('/api/ocr/nutrition-label', requireUser, async (req, res) => {
     const ext = m[1].toLowerCase().replace('jpeg', 'jpg');
     const buf = Buffer.from(m[2], 'base64');
     if (!buf.length || buf.length > 18 * 1024 * 1024) return res.status(400).json({ ok:false, error:'Image trop lourde' });
-    const ocrDir = path.join(DATA_DIR, 'ocr');
+    const ocrDir = DATA_PATHS.ocrDir;
     ensureDir(ocrDir);
     tmpFile = path.join(ocrDir, `nutrition_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${ext}`);
     fs.writeFileSync(tmpFile, buf);
@@ -3794,7 +4079,7 @@ app.post('/api/ocr/nutrition-label', requireUser, async (req, res) => {
   } catch(e) {
     res.status(500).json({ ok:false, error:e.message || String(e) });
   } finally {
-    try { if (tmpFile && fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch(e) {}
+    try { if (tmpFile && fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch (e) { swallow('server:4075', e); }
   }
 });
 
@@ -3804,7 +4089,7 @@ app.get('/api/foods', requireUser, (req, res) => {
     const rows = db.prepare(`
       SELECT * FROM foods
       WHERE user_id=?
-      ORDER BY favorite DESC, LOWER(name) ASC
+      ORDER BY favorite DESC, LOWER(name) ASC, LOWER(COALESCE(brand,'')) ASC
     `).all(req.foodnoteUserId);
     let foods = rows.map(foodToApi);
     let recovered_preview = [];
@@ -3827,13 +4112,23 @@ app.post('/api/foods', requireUser, (req, res) => {
   try {
     const f = foodPayloadToDb(req.body || {});
     if (!f) return res.status(400).json({ error: 'Nom aliment requis' });
+    const identityRow = db.prepare(`
+      SELECT id FROM foods
+      WHERE user_id=? AND LOWER(TRIM(name))=? AND LOWER(TRIM(COALESCE(brand,'')))=?
+      ORDER BY id LIMIT 1
+    `).get(req.foodnoteUserId, foodNameKeyForDb(f.name), foodBrandKeyForDb(f.brand));
+    if (!Number.isFinite(f.id) && identityRow) f.id = Number(identityRow.id);
+    if (Number.isFinite(f.id) && identityRow && Number(identityRow.id) !== Number(f.id)) {
+      return res.status(409).json({ error: 'Une fiche avec ce nom et cette marque existe déjà.', existing_id: identityRow.id });
+    }
     let info;
     if (Number.isFinite(f.id)) {
       info = db.prepare(`
-        INSERT INTO foods (id, user_id, name, kcal100, prot100, gluc100, lip100, unit, unit_weight, unit_label, source, favorite, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        INSERT INTO foods (id, user_id, name, brand, kcal100, prot100, gluc100, lip100, unit, unit_weight, unit_label, source, favorite, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(id) DO UPDATE SET
           name=excluded.name,
+          brand=excluded.brand,
           kcal100=excluded.kcal100,
           prot100=excluded.prot100,
           gluc100=excluded.gluc100,
@@ -3844,15 +4139,15 @@ app.post('/api/foods', requireUser, (req, res) => {
           source=excluded.source,
           favorite=excluded.favorite,
           updated_at=CURRENT_TIMESTAMP
-      `).run(f.id, req.foodnoteUserId, f.name, f.kcal100, f.prot100, f.gluc100, f.lip100, f.unit, f.unit_weight, f.unit_label, f.source, f.favorite);
+      `).run(f.id, req.foodnoteUserId, f.name, f.brand, f.kcal100, f.prot100, f.gluc100, f.lip100, f.unit, f.unit_weight, f.unit_label, f.source, f.favorite);
     } else {
       info = db.prepare(`
-        INSERT INTO foods (user_id, name, kcal100, prot100, gluc100, lip100, unit, unit_weight, unit_label, source, favorite, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-      `).run(req.foodnoteUserId, f.name, f.kcal100, f.prot100, f.gluc100, f.lip100, f.unit, f.unit_weight, f.unit_label, f.source, f.favorite);
+        INSERT INTO foods (user_id, name, brand, kcal100, prot100, gluc100, lip100, unit, unit_weight, unit_label, source, favorite, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      `).run(req.foodnoteUserId, f.name, f.brand, f.kcal100, f.prot100, f.gluc100, f.lip100, f.unit, f.unit_weight, f.unit_label, f.source, f.favorite);
       f.id = info.lastInsertRowid;
     }
-    try { clearFoodDeletionTombstone(req.foodnoteUserId, f.name); } catch (_) {}
+    try { clearFoodDeletionTombstone(req.foodnoteUserId, f.name, f.brand); } catch (_) { swallow('server:4143', _); }
     const row = db.prepare('SELECT * FROM foods WHERE user_id=? AND id=?').get(req.foodnoteUserId, f.id);
     res.json({ ok: true, food: foodToApi(row) });
   } catch(e) { res.status(e.status || 500).json({ error: e.message }); }
@@ -3867,7 +4162,7 @@ app.post('/api/foods/bulk', requireUser, (req, res) => {
     const result = replace
       ? { mode: 'replace', count: replaceFoodsForUser(req.foodnoteUserId, body) }
       : { mode: 'merge', ...mergeFoodsForUser(req.foodnoteUserId, body) };
-    const rows = db.prepare('SELECT * FROM foods WHERE user_id=? ORDER BY favorite DESC, LOWER(name) ASC').all(req.foodnoteUserId);
+    const rows = db.prepare(`SELECT * FROM foods WHERE user_id=? ORDER BY favorite DESC, LOWER(name) ASC, LOWER(COALESCE(brand,'')) ASC`).all(req.foodnoteUserId);
     res.json({ ok: true, user_id: req.foodnoteUserId, ...result, count: rows.length, foods: rows.map(foodToApi) });
   } catch(e) { res.status(e.status || 500).json({ error: e.message }); }
 });
@@ -3875,11 +4170,13 @@ app.post('/api/foods/bulk', requireUser, (req, res) => {
 app.post('/api/foods/delete', requireUser, (req, res) => {
   try {
     const name = String(req.body?.name || req.body?.nom || '').trim();
-    const key = foodNameKeyForDb(name);
-    if (!key) return res.status(400).json({ error: 'Nom aliment requis' });
-    const info = db.prepare('DELETE FROM foods WHERE user_id=? AND LOWER(TRIM(name))=?').run(req.foodnoteUserId, key);
-    addFoodDeletionTombstone(req.foodnoteUserId, name);
-    res.json({ ok: true, deleted: info.changes || 0, tombstone: true, name });
+    const brand = String(req.body?.brand || req.body?.marque || '').trim();
+    const nameKey = foodNameKeyForDb(name);
+    const brandKey = foodBrandKeyForDb(brand);
+    if (!nameKey) return res.status(400).json({ error: 'Nom aliment requis' });
+    const info = db.prepare(`DELETE FROM foods WHERE user_id=? AND LOWER(TRIM(name))=? AND LOWER(TRIM(COALESCE(brand,'')))=?`).run(req.foodnoteUserId, nameKey, brandKey);
+    addFoodDeletionTombstone(req.foodnoteUserId, name, brand);
+    res.json({ ok: true, deleted: info.changes || 0, tombstone: true, name, brand });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -3888,20 +4185,23 @@ app.delete('/api/foods/:id', requireUser, (req, res) => {
     const id = Number(req.params.id);
     let row = null;
     if (Number.isFinite(id) && id > 0) {
-      row = db.prepare('SELECT name FROM foods WHERE user_id=? AND id=?').get(req.foodnoteUserId, id);
+      row = db.prepare('SELECT name, brand FROM foods WHERE user_id=? AND id=?').get(req.foodnoteUserId, id);
     }
     let info = Number.isFinite(id) && id > 0
       ? db.prepare('DELETE FROM foods WHERE user_id=? AND id=?').run(req.foodnoteUserId, id)
       : { changes: 0 };
     const fallbackName = String(req.query?.name || req.query?.nom || '').trim();
+    const fallbackBrand = String(req.query?.brand || req.query?.marque || '').trim();
     // Si le client avait un ancien id local, on supprime quand même par nom.
     // Sinon une fiche "sans donnée" peut revenir au rechargement malgré le clic Supprimer.
     if ((!info.changes || info.changes <= 0) && fallbackName) {
       const key = foodNameKeyForDb(fallbackName);
-      if (key) info = db.prepare('DELETE FROM foods WHERE user_id=? AND LOWER(TRIM(name))=?').run(req.foodnoteUserId, key);
+      const brandKey = foodBrandKeyForDb(fallbackBrand);
+      if (key) info = db.prepare(`DELETE FROM foods WHERE user_id=? AND LOWER(TRIM(name))=? AND LOWER(TRIM(COALESCE(brand,'')))=?`).run(req.foodnoteUserId, key, brandKey);
     }
     const tombstoneName = row?.name || fallbackName;
-    if (tombstoneName) addFoodDeletionTombstone(req.foodnoteUserId, tombstoneName);
+    const tombstoneBrand = row?.brand || fallbackBrand;
+    if (tombstoneName) addFoodDeletionTombstone(req.foodnoteUserId, tombstoneName, tombstoneBrand);
     res.json({ ok: true, deleted: info.changes || 0, tombstone: !!tombstoneName });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -3910,7 +4210,7 @@ app.delete('/api/foods/:id', requireUser, (req, res) => {
 app.post('/api/admin/rebuild-foods-from-entries', requireUser, (req, res) => {
   try {
     const result = rebuildFoodsFromEntries(req.foodnoteUserId);
-    const rows = db.prepare('SELECT * FROM foods WHERE user_id=? ORDER BY favorite DESC, LOWER(name) ASC').all(req.foodnoteUserId);
+    const rows = db.prepare(`SELECT * FROM foods WHERE user_id=? ORDER BY favorite DESC, LOWER(name) ASC, LOWER(COALESCE(brand,'')) ASC`).all(req.foodnoteUserId);
     res.json({ ok: true, ...result, count: rows.length, foods: rows.map(foodToApi) });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -4042,6 +4342,8 @@ function foodnoteRawFoodToApi(food, index = 0) {
     line_uid: food.line_uid || food.lineUid || ('legacy-raw-' + (index + 1)),
     nom: name,
     name,
+    marque: String(food.marque || food.brand || food.brands || food.brand_snapshot || '').trim(),
+    brand: String(food.marque || food.brand || food.brands || food.brand_snapshot || '').trim(),
     qty: qty || 1,
     unit: food.unit || food.unite || 'g',
     unite: food.unite || food.unit || 'g',
@@ -4078,6 +4380,26 @@ function foodnoteRawSportToApi(sport, index = 0) {
 }
 
 function entryToApi(e, includeDetails = true) {
+  // Chemin résumé : ne pas parser raw_json et ne pas exécuter deux COUNT SQL par
+  // journée. listEntriesForApi fournit déjà les compteurs agrégés. C'est le chemin
+  // utilisé au démarrage et doit rester très léger.
+  if (!includeDetails) {
+    const foodCount = Number(e.food_count ?? e.foodCount ?? 0) || 0;
+    const sportCount = Number(e.sport_count ?? e.sportCount ?? 0) || 0;
+    return {
+      id: e.id, date: e.date, poids: e.poids, energie: e.energie, faim: e.faim,
+      notes: e.notes, extras: e.extras, question: e.question,
+      depSport: e.dep_sport, netKcal: e.net_kcal,
+      macros: { kcal: e.kcal, prot: e.prot, gluc: e.gluc, lip: e.lip },
+      created_at: e.created_at, updated_at: e.updated_at,
+      revision: Number(e.revision || 0), _revision: Number(e.revision || 0),
+      write_id: e.write_id || null, client_id: e.client_id || null,
+      foodCount, food_count: foodCount, sportCount, sport_count: sportCount,
+      _detailsLoaded: false, _summaryOnly: true,
+      dailyChecklist: {}, dailyReview: {}
+    };
+  }
+
   const raw = normalizeLegacyRawEntryObject(safeJsonParse(e.raw_json || '{}', {}) || {});
   const rawFoods = foodnoteEntryRawFoods(raw);
   const rawSports = foodnoteEntryRawSports(raw);
@@ -4115,7 +4437,8 @@ function entryToApi(e, includeDetails = true) {
   if (!includeDetails) return base;
 
   const dbFoods = db.prepare(`
-    SELECT id, line_uid, name_snapshot AS nom, qty, unit AS unite, unit_weight AS poidsUnite, unit_label AS uniteLabel, kcal, prot, gluc, lip, meal
+    SELECT id, line_uid, name_snapshot AS nom, qty, unit AS unite, unit_weight AS poidsUnite, unit_label AS uniteLabel,
+           kcal, prot, gluc, lip, meal, created_at, source, source_detail, quantity_estimated, saved_to_base, modified_at, modified_summary, modified_scope
     FROM entry_foods
     WHERE entry_id=?
     ORDER BY id
@@ -4184,6 +4507,7 @@ function backfillLegacyEntryFoodsFromRawJson(options = {}) {
   if (cols.has('unit_weight')) insertCols.push('unit_weight');
   if (cols.has('unit_label')) insertCols.push('unit_label');
   if (cols.has('line_uid')) insertCols.push('line_uid');
+  if (cols.has('brand_snapshot')) insertCols.push('brand_snapshot');
   const ins = db.prepare(`INSERT INTO entry_foods (${insertCols.join(', ')}) VALUES (${insertCols.map(() => '?').join(', ')})`);
 
   let entriesChecked = 0;
@@ -4206,6 +4530,7 @@ function backfillLegacyEntryFoodsFromRawJson(options = {}) {
         const valuesByCol = {
           entry_id: e.id,
           name_snapshot: String(api.nom || api.name || '').slice(0, 220),
+          brand_snapshot: String(api.marque || api.brand || '').slice(0, 120),
           qty: Number(api.qty || 0) || 0,
           unit: String(api.unite || api.unit || 'g').slice(0, 40),
           kcal: Number(api.kcal || 0) || 0,
@@ -4466,20 +4791,30 @@ function listEntriesForApi(userId, query = {}) {
   // details=0 sert au démarrage : ne pas lire raw_json ni joindre les aliments.
   // Sur certaines bases, raw_json + 60 journées pouvait coûter plusieurs secondes
   // avant même le premier rendu.
-  const selectCols = includeDetails
-    ? '*'
-    : selectExistingColumns('entries', [
-        'id', 'user_id', 'date', 'poids', 'energie', 'faim', 'notes',
-        'extras', 'question', 'dep_sport', 'net_kcal', 'kcal', 'prot',
-        'gluc', 'lip', 'created_at', 'updated_at', 'revision',
-        'write_id', 'client_id', 'raw_json'
-      ]);
-  const rows = db.prepare(`
-    SELECT ${selectCols} FROM entries
-    ${where}
-    ORDER BY date DESC
-    LIMIT ?
-  `).all(...params);
+  let rows;
+  if (includeDetails) {
+    rows = db.prepare(`
+      SELECT * FROM entries
+      ${where}
+      ORDER BY date DESC
+      LIMIT ?
+    `).all(...params);
+  } else {
+    const selectCols = selectExistingColumns('entries', [
+      'id', 'user_id', 'date', 'poids', 'energie', 'faim', 'notes',
+      'extras', 'question', 'dep_sport', 'net_kcal', 'kcal', 'prot',
+      'gluc', 'lip', 'created_at', 'updated_at', 'revision', 'write_id', 'client_id'
+    ]);
+    rows = db.prepare(`
+      SELECT ${selectCols},
+             (SELECT COUNT(*) FROM entry_foods ef WHERE ef.entry_id=entries.id) AS food_count,
+             (SELECT COUNT(*) FROM sports sp WHERE sp.entry_id=entries.id) AS sport_count
+      FROM entries
+      ${where}
+      ORDER BY date DESC
+      LIMIT ?
+    `).all(...params);
+  }
 
   return {
     user_id: userId,
@@ -4554,10 +4889,12 @@ function normalizeFoodAppendMeal(meal) {
 }
 
 function normalizeFoodAppendKey(food) {
-  const name = String(food?.nom || food?.name || '')
+  const norm = (v) => String(v || '')
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  return name + '|' + normalizeFoodAppendMeal(food?.meal || food?.repas || food?.mealId || 'lunch');
+  const name = norm(food?.nom || food?.name || '');
+  const brand = norm(food?.marque || food?.brand || food?.brands || '');
+  return name + '|' + brand + '|' + normalizeFoodAppendMeal(food?.meal || food?.repas || food?.mealId || 'lunch');
 }
 
 
@@ -4577,6 +4914,129 @@ function normalizeOptionalFoodReferenceId(foodIdRaw) {
   }
 }
 
+function foodnoteCleanNullableText(value, maxLen = 80) {
+  if (value === undefined || value === null) return null;
+  const text = String(value).trim();
+  return text ? text.slice(0, maxLen) : null;
+}
+
+
+function foodnoteIsInternalEntryFoodSource(value) {
+  const text = foodnoteCleanNullableText(value, 80);
+  if (!text) return false;
+  const key = text.toLowerCase();
+  return key === 'journal_replay' || key === '__journalreplay' || key === 'replay_journal';
+}
+
+function foodnoteCleanEntryFoodSource(value) {
+  const text = foodnoteCleanNullableText(value, 80);
+  if (foodnoteIsInternalEntryFoodSource(text)) return null;
+  if (!text) return null;
+  const key = text.toLowerCase();
+  if ((key.includes('groq') || key.includes('mistral')) && (key.includes('vision') || key.includes('batch') || key.includes('obligatoire'))) return foodnoteAiProviderLabel(key.includes('mistral') ? 'mistral' : 'groq') + ' Vision';
+  if (key.includes('openfoodfacts') || key === 'off') return 'OpenFoodFacts';
+  if (key.includes('ciqual') || key === 'ciq') return 'CIQUAL';
+  if (key.includes('recette') || key.includes('recipe')) return 'Recette IA';
+  if (key.includes('ocr')) return 'OCR';
+  if (key.includes('manuel') || key.includes('manual')) return 'Manuel';
+  if (key.includes('base') || key === 'user') return 'Base FoodNote';
+  return text;
+}
+
+function foodnoteInferEntryFoodSource(food = {}) {
+  const explicit = foodnoteCleanEntryFoodSource(
+    food.source_label ?? food.sourceLabel ?? food.source ?? food._source ?? food.provider ?? food.nutrition_source ?? food.nutritionSource
+  );
+  if (explicit) return explicit;
+  const detail = foodnoteCleanNullableText(
+    food.source_detail ?? food.sourceDetail ?? food.added_from ?? food.addedFrom ?? food.creation_source ?? food.creationSource,
+    80
+  );
+  const key = String(detail || '').toLowerCase();
+  if (key.includes('photo') || key.includes('plat')) return foodnoteAiProviderLabel() + ' Vision';
+  if (key.includes('code')) return 'OpenFoodFacts';
+  if (key.includes('tableau') || key.includes('ocr')) return 'OCR';
+  if (key.includes('recette')) return 'Recette IA';
+  if (key.includes('recherche')) return 'Base FoodNote';
+  if (key.includes('manuel') || key.includes('saisie')) return 'Manuel';
+  if (food.code || food.barcode) return 'OpenFoodFacts';
+  if (food.recipeWeight || food.recipeText || food.is_ai_estimated) return 'Recette IA';
+  if (food.food_id || food.foodId || food.bddId) return 'Base FoodNote';
+  return null;
+}
+
+function foodnoteInferEntryFoodSourceDetail(source, food = {}) {
+  const explicit = foodnoteCleanNullableText(
+    food.source_detail ?? food.sourceDetail ?? food.added_from ?? food.addedFrom ?? food.creation_source ?? food.creationSource,
+    80
+  );
+  if (explicit) return explicit;
+  const key = String(source || '').toLowerCase();
+  if (key.includes('groq') && key.includes('vision')) return 'Photo du plat';
+  if (key.includes('openfoodfacts')) return food.code || food.barcode ? 'Code-barres' : 'Recherche';
+  if (key.includes('ciqual')) return 'Recherche CIQUAL';
+  if (key.includes('recette')) return 'Recette';
+  if (key.includes('ocr')) return 'Tableau nutritionnel';
+  if (key.includes('manuel')) return 'Saisie manuelle';
+  if (key.includes('base')) return 'Recherche';
+  return null;
+}
+
+function foodnoteInferEntryFoodQuantityEstimated(source, food = {}) {
+  const confidence = foodnoteCleanNullableText(food.confidence_quantity ?? food.confiance_quantite ?? food.quantity_confidence, 30);
+  if (confidence) return ['high', 'haute', 'élevée', 'elevee', 'sure', 'sûre'].includes(confidence.toLowerCase()) ? 0 : 1;
+  const key = String(source || food.source || '').toLowerCase();
+  if ((key.includes('groq') || key.includes('mistral')) && key.includes('vision')) return 1;
+  if (key.includes('recette')) return 1;
+  if (food.is_ai_estimated) return 1;
+  return null;
+}
+
+function foodnoteCleanIsoDateText(value) {
+  const text = foodnoteCleanNullableText(value, 40);
+  if (!text) return null;
+  const d = new Date(text);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+function foodnoteBoolToNullableInt(value) {
+  if (value === undefined || value === null || value === '') return null;
+  if (value === true || value === 1 || value === '1') return 1;
+  if (value === false || value === 0 || value === '0') return 0;
+  const text = String(value).trim().toLowerCase();
+  if (['oui', 'yes', 'true', 'vrai'].includes(text)) return 1;
+  if (['non', 'no', 'false', 'faux'].includes(text)) return 0;
+  return null;
+}
+
+function cleanEntryFoodMetadataPayload(food) {
+  if (!food || typeof food !== 'object') return {};
+  const source = foodnoteInferEntryFoodSource(food);
+  const sourceDetail = foodnoteInferEntryFoodSourceDetail(source, food);
+  const quantityEstimatedExplicit = foodnoteBoolToNullableInt(
+    food.quantity_estimated ?? food.quantityEstimated ?? food.estimated_quantity ?? food.estimatedQuantity ?? food.isQuantityEstimated
+  );
+  const quantityEstimated = quantityEstimatedExplicit == null ? foodnoteInferEntryFoodQuantityEstimated(source, food) : quantityEstimatedExplicit;
+  const savedToBaseExplicit = foodnoteBoolToNullableInt(
+    food.saved_to_base ?? food.savedToBase ?? food.saveToBase ?? food.savedInBase
+  );
+  const savedToBase = savedToBaseExplicit == null && (food.food_id || food.foodId || food.bddId) ? 1 : savedToBaseExplicit;
+  const createdAt = foodnoteCleanIsoDateText(food.created_at ?? food.createdAt ?? food.added_at ?? food.addedAt);
+  const modifiedAt = foodnoteCleanIsoDateText(food.modified_at ?? food.modifiedAt ?? food.updated_line_at ?? food.updatedLineAt);
+  const modifiedSummary = foodnoteCleanNullableText(food.modified_summary ?? food.modifiedSummary ?? food.edit_summary ?? food.editSummary, 120);
+  const modifiedScope = foodnoteCleanNullableText(food.modified_scope ?? food.modifiedScope ?? food.edit_scope ?? food.editScope, 40);
+  return {
+    created_at: createdAt,
+    source,
+    source_detail: sourceDetail,
+    quantity_estimated: quantityEstimated,
+    saved_to_base: savedToBase,
+    modified_at: modifiedAt,
+    modified_summary: modifiedSummary,
+    modified_scope: modifiedScope
+  };
+}
+
 function cleanFoodAppendPayload(food) {
   if (!food || typeof food !== 'object') return null;
   const nom = String(food.nom || food.name || '').trim();
@@ -4585,8 +5045,10 @@ function cleanFoodAppendPayload(food) {
   const meal = normalizeFoodAppendMeal(food.meal || food.repas || food.mealId || 'lunch');
   const foodIdRaw = food.food_id ?? food.foodId ?? food.bddId ?? null;
   const foodId = normalizeOptionalFoodReferenceId(foodIdRaw);
+  const meta = cleanEntryFoodMetadataPayload(food);
   const out = {
     nom,
+    brand: String(food.marque || food.brand || food.brands || '').trim().slice(0, 120),
     qty,
     unite: 'g',
     poidsUnite: null,
@@ -4597,7 +5059,15 @@ function cleanFoodAppendPayload(food) {
     gluc: Number(Number(food.gluc || 0).toFixed(1)),
     lip: Number(Number(food.lip || 0).toFixed(1)),
     food_id: foodId,
-    line_uid: String(food.line_uid || food.lineUid || crypto.randomUUID()).slice(0, 80)
+    line_uid: String(food.line_uid || food.lineUid || crypto.randomUUID()).slice(0, 80),
+    created_at: meta.created_at,
+    source: meta.source,
+    source_detail: meta.source_detail,
+    quantity_estimated: meta.quantity_estimated,
+    saved_to_base: meta.saved_to_base,
+    modified_at: meta.modified_at,
+    modified_summary: meta.modified_summary,
+    modified_scope: meta.modified_scope
   };
   assertEntryFoodLineAllowed(out);
   return out;
@@ -4682,6 +5152,24 @@ function mergeFoodIntoEntryForAppend(existingEntry, date, food, body = {}) {
   };
 }
 
+
+function normalizeApiISODate(value) {
+  const raw = String(value || '').trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : '';
+}
+
+function assertExpectedEntryDateMatches(actualDate, body, context = 'entry-write') {
+  const actual = normalizeApiISODate(actualDate);
+  const expected = normalizeApiISODate(body?.expected_entry_date || body?.expectedEntryDate || body?.expected_date || body?.expectedDate || body?.date || '');
+  if (expected && actual && expected !== actual) {
+    const err = new Error(`Date incohérente pour ${context} : ${expected} ≠ ${actual}`);
+    err.status = 409;
+    err.code = 'ENTRY_DATE_MISMATCH';
+    throw err;
+  }
+  return actual || expected;
+}
+
 app.post('/api/entries', requireUser, (req, res) => {
   try {
     const entry = buildEntryPayloadFromBody(req.body || {});
@@ -4738,7 +5226,7 @@ app.post('/api/entries', requireUser, (req, res) => {
     try {
       const entryForAnomaly = buildEntryPayloadFromBody(req.body || {});
       if (e.status === 400) recordAnomaliesFromEntryPayload(req.foodnoteUserId, entryForAnomaly, 'incoming_entry');
-    } catch(_) {}
+    } catch (_) { swallow('server:5222', _); }
     console.error('[FoodNote API] POST /api/entries erreur:', e.message);
     res.status(e.status || 500).json({ error: e.message, anomaly_hint: e.status === 400 ? 'Voir Bases de données → Anomalies' : undefined });
   }
@@ -4802,7 +5290,8 @@ function recalcEntryAggregatesFromRows(userId, entryId, patch = {}) {
   // tant que entry_foods est vide, afin de ne pas effacer un historique ancien.
   const dbFoodsForRaw = db.prepare(`
     SELECT id AS entryFoodId, id AS entry_food_id, line_uid, name_snapshot AS nom, qty, unit AS unite,
-           unit_weight AS poidsUnite, unit_label AS uniteLabel, kcal, prot, gluc, lip, meal
+           unit_weight AS poidsUnite, unit_label AS uniteLabel, kcal, prot, gluc, lip, meal,
+           created_at, source, source_detail, quantity_estimated, saved_to_base, modified_at, modified_summary, modified_scope
     FROM entry_foods
     WHERE entry_id=?
     ORDER BY id
@@ -4875,6 +5364,8 @@ function entryFoodToApi(row) {
     entry_food_id: row.id,
     line_uid: row.line_uid || null,
     nom: row.name_snapshot,
+    marque: row.brand_snapshot || row.marque || row.brand || '',
+    brand: row.brand_snapshot || row.marque || row.brand || '',
     qty: row.qty,
     unite: row.unit || 'g',
     poidsUnite: row.unit_weight,
@@ -4883,7 +5374,17 @@ function entryFoodToApi(row) {
     prot: row.prot,
     gluc: row.gluc,
     lip: row.lip,
-    meal: row.meal || 'lunch'
+    meal: row.meal || 'lunch',
+    created_at: row.created_at || null,
+    added_at: row.created_at || null,
+    source: foodnoteCleanEntryFoodSource(row.source) || null,
+    source_detail: row.source_detail || null,
+    added_from: row.source_detail || null,
+    quantity_estimated: row.quantity_estimated == null ? null : !!row.quantity_estimated,
+    saved_to_base: row.saved_to_base == null ? null : !!row.saved_to_base,
+    modified_at: row.modified_at || null,
+    modified_summary: row.modified_summary || null,
+    modified_scope: row.modified_scope || null
   });
 }
 
@@ -4896,6 +5397,7 @@ function insertEntryFoodAtomic(userId, date, food, body = {}) {
     food_id: normalizeOptionalFoodReferenceId(food.food_id),
     line_uid: lineUid,
     name_snapshot: food.nom,
+    brand_snapshot: food.brand || '',
     qty: normalizeEntryFoodStorageToGrams(food),
     unit: 'g',
     unit_weight: null,
@@ -4904,7 +5406,15 @@ function insertEntryFoodAtomic(userId, date, food, body = {}) {
     prot: food.prot,
     gluc: food.gluc,
     lip: food.lip,
-    meal: normalizeFoodAppendMeal(food.meal)
+    meal: normalizeFoodAppendMeal(food.meal),
+    created_at: food.created_at || new Date().toISOString(),
+    source: food.source || null,
+    source_detail: food.source_detail || food.added_from || null,
+    quantity_estimated: food.quantity_estimated == null ? null : Number(!!food.quantity_estimated),
+    saved_to_base: food.saved_to_base == null ? null : Number(!!food.saved_to_base),
+    modified_at: food.modified_at || null,
+    modified_summary: food.modified_summary || null,
+    modified_scope: food.modified_scope || null
   };
 
   // Principe 0.22.4 : line_uid est l'identité client d'une ligne tant que l'id SQLite n'est pas revenu.
@@ -4915,15 +5425,27 @@ function insertEntryFoodAtomic(userId, date, food, body = {}) {
     if (existing) {
       db.prepare(`
         UPDATE entry_foods
-        SET food_id=?, name_snapshot=?, qty=?, unit='g', unit_weight=NULL, unit_label='', kcal=?, prot=?, gluc=?, lip=?, meal=?
+        SET food_id=?, name_snapshot=?, brand_snapshot=?, qty=?, unit='g', unit_weight=NULL, unit_label='', kcal=?, prot=?, gluc=?, lip=?, meal=?,
+            created_at=COALESCE(created_at, ?),
+            source=COALESCE(?, source),
+            source_detail=COALESCE(?, source_detail),
+            quantity_estimated=COALESCE(?, quantity_estimated),
+            saved_to_base=COALESCE(?, saved_to_base),
+            modified_at=COALESCE(?, modified_at),
+            modified_summary=COALESCE(?, modified_summary),
+            modified_scope=COALESCE(?, modified_scope)
         WHERE id=?
-      `).run(foodData.food_id, foodData.name_snapshot, foodData.qty, foodData.kcal, foodData.prot, foodData.gluc, foodData.lip, foodData.meal, existing.id);
+      `).run(
+        foodData.food_id, foodData.name_snapshot, foodData.brand_snapshot, foodData.qty, foodData.kcal, foodData.prot, foodData.gluc, foodData.lip, foodData.meal,
+        foodData.created_at, foodData.source, foodData.source_detail, foodData.quantity_estimated, foodData.saved_to_base,
+        foodData.modified_at, foodData.modified_summary, foodData.modified_scope, existing.id
+      );
       savedFood = db.prepare('SELECT * FROM entry_foods WHERE id=?').get(existing.id);
     }
   }
 
   if (!savedFood) {
-    const requested = ['entry_id', 'food_id', 'line_uid', 'name_snapshot', 'qty', 'unit', 'unit_weight', 'unit_label', 'kcal', 'prot', 'gluc', 'lip', 'meal'];
+    const requested = ['entry_id', 'food_id', 'line_uid', 'name_snapshot', 'brand_snapshot', 'qty', 'unit', 'unit_weight', 'unit_label', 'kcal', 'prot', 'gluc', 'lip', 'meal', 'created_at', 'source', 'source_detail', 'quantity_estimated', 'saved_to_base', 'modified_at', 'modified_summary', 'modified_scope'];
     const insertCols = requested.filter(c => foodCols.has(c));
     const sql = `INSERT INTO entry_foods (${insertCols.join(', ')}) VALUES (${insertCols.map(() => '?').join(', ')})`;
     const info = db.prepare(sql).run(...insertCols.map(c => foodData[c]));
@@ -4936,13 +5458,15 @@ function insertEntryFoodAtomic(userId, date, food, body = {}) {
 
 function updateEntryFoodAtomic(userId, foodRowId, patch = {}) {
   const current = db.prepare(`
-    SELECT ef.*, e.id AS entry_id_real
+    SELECT ef.*, e.id AS entry_id_real, e.date AS entry_date_real
     FROM entry_foods ef JOIN entries e ON e.id=ef.entry_id
     WHERE e.user_id=? AND ef.id=?
   `).get(userId, foodRowId);
   if (!current) return null;
+  assertExpectedEntryDateMatches(current.entry_date_real, patch || {}, 'patch aliment');
   const clean = cleanFoodAppendPayload({
     nom: patch.nom ?? patch.name ?? current.name_snapshot,
+    marque: patch.marque ?? patch.brand ?? current.brand_snapshot ?? '',
     qty: patch.qty ?? patch.quantity ?? patch.quantite ?? current.qty,
     meal: patch.meal ?? patch.repas ?? current.meal,
     kcal: patch.kcal ?? current.kcal,
@@ -4950,14 +5474,28 @@ function updateEntryFoodAtomic(userId, foodRowId, patch = {}) {
     gluc: patch.gluc ?? current.gluc,
     lip: patch.lip ?? current.lip,
     food_id: patch.food_id ?? patch.foodId ?? current.food_id,
-    line_uid: current.line_uid || patch.line_uid || patch.lineUid
+    line_uid: current.line_uid || patch.line_uid || patch.lineUid,
+    created_at: patch.created_at ?? patch.createdAt ?? current.created_at,
+    source: patch.source ?? current.source,
+    source_detail: patch.source_detail ?? patch.sourceDetail ?? patch.added_from ?? current.source_detail,
+    quantity_estimated: patch.quantity_estimated ?? patch.quantityEstimated ?? current.quantity_estimated,
+    saved_to_base: patch.saved_to_base ?? patch.savedToBase ?? current.saved_to_base,
+    modified_at: patch.modified_at ?? patch.modifiedAt ?? current.modified_at,
+    modified_summary: patch.modified_summary ?? patch.modifiedSummary ?? current.modified_summary,
+    modified_scope: patch.modified_scope ?? patch.modifiedScope ?? current.modified_scope
   });
   if (!clean) throw foodnoteBadRequest('aliment obligatoire');
   db.prepare(`
     UPDATE entry_foods
-    SET food_id=?, line_uid=COALESCE(line_uid, ?), name_snapshot=?, qty=?, unit='g', unit_weight=NULL, unit_label='', kcal=?, prot=?, gluc=?, lip=?, meal=?
+    SET food_id=?, line_uid=COALESCE(line_uid, ?), name_snapshot=?, brand_snapshot=?, qty=?, unit='g', unit_weight=NULL, unit_label='', kcal=?, prot=?, gluc=?, lip=?, meal=?,
+        source=COALESCE(?, source), source_detail=COALESCE(?, source_detail), quantity_estimated=COALESCE(?, quantity_estimated), saved_to_base=COALESCE(?, saved_to_base),
+        modified_at=COALESCE(?, modified_at), modified_summary=COALESCE(?, modified_summary), modified_scope=COALESCE(?, modified_scope)
     WHERE id=?
-  `).run(clean.food_id, clean.line_uid, clean.nom, clean.qty, clean.kcal, clean.prot, clean.gluc, clean.lip, clean.meal, foodRowId);
+  `).run(
+    clean.food_id, clean.line_uid, clean.nom, clean.brand || '', clean.qty, clean.kcal, clean.prot, clean.gluc, clean.lip, clean.meal,
+    clean.source, clean.source_detail, clean.quantity_estimated, clean.saved_to_base,
+    clean.modified_at, clean.modified_summary, clean.modified_scope, foodRowId
+  );
   const savedFood = db.prepare('SELECT * FROM entry_foods WHERE id=?').get(foodRowId);
   const savedEntry = recalcEntryAggregatesFromRows(userId, current.entry_id_real, patch);
   return { entry: entryToApi(savedEntry, true), food: entryFoodToApi(savedFood) };
@@ -5017,6 +5555,7 @@ function deleteEntryFoodByMatchAtomic(userId, date, match = {}) {
     .trim();
   const target = {
     nom: norm(match.nom || match.name || match.name_snapshot),
+    brand: norm(match.marque || match.brand || match.brand_snapshot),
     meal: String(match.meal || match.repas || 'lunch'),
     qty: Number(match.qty ?? match.quantite ?? 0) || 0,
     kcal: Number(match.kcal ?? 0) || 0,
@@ -5024,13 +5563,20 @@ function deleteEntryFoodByMatchAtomic(userId, date, match = {}) {
     gluc: Number(match.gluc ?? 0) || 0,
     lip: Number(match.lip ?? 0) || 0
   };
-  const rows = db.prepare('SELECT id, line_uid, name_snapshot, qty, kcal, prot, gluc, lip, meal FROM entry_foods WHERE entry_id=?').all(entry.id);
+  const rows = db.prepare('SELECT id, line_uid, name_snapshot, brand_snapshot, qty, kcal, prot, gluc, lip, meal FROM entry_foods WHERE entry_id=?').all(entry.id);
   let best = null;
   for (const row of rows) {
     const rn = norm(row.name_snapshot);
     let score = 0;
     if (target.nom && rn === target.nom) score += 60;
     else if (target.nom && (rn.includes(target.nom) || target.nom.includes(rn))) score += 32;
+    const rb = norm(row.brand_snapshot);
+    if (target.brand) {
+      if (rb === target.brand) score += 28;
+      else score -= 28;
+    } else if (!rb) {
+      score += 4;
+    }
     if (target.meal && String(row.meal || '') === target.meal) score += 18;
     const qtyDiff = Math.abs((Number(row.qty) || 0) - target.qty);
     if (target.qty > 0 && qtyDiff <= 0.5) score += 16;
@@ -5107,7 +5653,9 @@ function replaceEntrySportsAtomic(userId, date, sports, body = {}) {
 
 app.post('/api/entries/:date/sports', requireUser, (req, res) => {
   try {
-    const date = String(req.params.date || req.body?.date || '').slice(0, 10);
+    const routeDate = normalizeApiISODate(req.params.date || '');
+    const date = routeDate || normalizeApiISODate(req.body?.date || '');
+    assertExpectedEntryDateMatches(date, req.body || {}, 'sports');
     if (!date) return res.status(400).json({ ok:false, error:'date obligatoire' });
     const sports = Array.isArray(req.body?.sports) ? req.body.sports : [];
     const result = replaceEntrySportsAtomic(req.foodnoteUserId, date, sports, req.body || {});
@@ -5120,7 +5668,9 @@ app.post('/api/entries/:date/sports', requireUser, (req, res) => {
 
 app.post('/api/entries/:date/foods', requireUser, (req, res) => {
   try {
-    const date = String(req.params.date || req.body?.date || '').slice(0, 10);
+    const routeDate = normalizeApiISODate(req.params.date || '');
+    const date = routeDate || normalizeApiISODate(req.body?.date || '');
+    assertExpectedEntryDateMatches(date, req.body || {}, 'aliment');
     if (!date) return res.status(400).json({ ok:false, error:'date obligatoire' });
     const food = cleanFoodAppendPayload(req.body?.food || req.body?.aliment || req.body || {});
     if (!food) return res.status(400).json({ ok:false, error:'aliment obligatoire' });
@@ -5133,7 +5683,7 @@ app.post('/api/entries/:date/foods', requireUser, (req, res) => {
         const food = req.body?.food || req.body?.aliment || req.body || {};
         recordAnomaliesFromEntryPayload(req.foodnoteUserId, { date, aliments:[food] }, 'incoming_food_append');
       }
-    } catch(_) {}
+    } catch (_) { swallow('server:5679', _); }
     console.error('[FoodNote API] POST /api/entries/:date/foods erreur:', e.message);
     res.status(e.status || 500).json({ ok:false, error:e.message, anomaly_hint: e.status === 400 ? 'Voir Bases de données → Anomalies' : undefined });
   }
@@ -5286,18 +5836,10 @@ app.get('/api/stats/monthly', requireUser, (req, res) => {
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
-// ── OpenFoodFacts local search ────────────────────────────
-let _sqljs = null;
-async function getSQLDB() {
-  if (!fs.existsSync(OFF_DB)) return null;
-  if (!_sqljs) {
-    const initSqlJs = require('sql.js');
-    _sqljs = await initSqlJs();
-  }
-  const buf = fs.readFileSync(OFF_DB);
-  return new _sqljs.Database(buf);
-}
-
+// ── OpenFoodFacts / CIQUAL local search ───────────────────
+// Les recherches lisent directement off.db via better-sqlite3. Ne surtout pas
+// recharger le fichier complet en mémoire à chaque requête : avec une grosse base
+// OpenFoodFacts cela bloque l'event loop pendant plusieurs secondes.
 function openOffSqliteReadonly() {
   if (!fs.existsSync(OFF_DB)) return null;
   return new Database(OFF_DB, { readonly: true, fileMustExist: true });
@@ -5341,51 +5883,106 @@ function getOffStatusSync() {
   } catch(e) {
     return { available: false, scan_local: false, error: e.message, db: info };
   } finally {
-    try { if (dbOff) dbOff.close(); } catch(_) {}
+    try { if (dbOff) dbOff.close(); } catch (_) { swallow('server:5879', _); }
   }
 }
 
+function foodnoteOffSearchSqlite(q) {
+  const query = String(q || '').trim();
+  const tokens = foodnoteSearchTokensServer(query);
+  if (!query || query.length < 2 || !tokens.length) return [];
+  if (!fs.existsSync(OFF_DB)) return [];
+  let dbOff = null;
+  try {
+    dbOff = openOffSqliteReadonly();
+    if (!tableExistsSqlite(dbOff, 'aliments')) return [];
+    const cols = getOffColumnsSqlite(dbOff);
+    const selectCode = cols.includes('code') ? 'code' : "NULL AS code";
+    const hasBrand = cols.includes('marque');
+    const clauses = [];
+    const params = [];
+    for (const token of tokens.slice(0, 6)) {
+      const variants = foodnoteAccentVariants(token);
+      const ors = [];
+      for (const variant of variants) {
+        ors.push('nom LIKE ?'); params.push('%' + variant + '%');
+        if (hasBrand) { ors.push('marque LIKE ?'); params.push('%' + variant + '%'); }
+      }
+      clauses.push('(' + ors.join(' OR ') + ')');
+    }
+    const rows = dbOff.prepare(`
+      SELECT ${selectCode}, nom, ${hasBrand ? 'marque' : "'' AS marque"}, kcal100, prot100, gluc100, lip100, fibres100
+      FROM aliments
+      WHERE ${clauses.join(' AND ')}
+        AND kcal100 IS NOT NULL
+        AND kcal100 > 0
+        AND kcal100 < 1000
+      LIMIT 80
+    `).all(...params);
+    const ranked = rows
+      .map(r => ({ r, score: foodnoteNormalizedSearchScore((r.nom || '') + ' ' + (r.marque || ''), query) }))
+      .filter(x => x.score > 0)
+      .sort((a,b) => b.score - a.score || String(a.r.nom || '').length - String(b.r.nom || '').length);
+    const seen = new Set();
+    const deduped = [];
+    for (const x of ranked) {
+      const r = x.r;
+      const key = (r.code || '') || (normalizeStr(r.nom) + '|' + normalizeStr(r.marque));
+      if (seen.has(key)) continue;
+      seen.add(key); deduped.push(r);
+      if (deduped.length >= 10) break;
+    }
+    return { products: deduped, barcode_ready: cols.includes('code') };
+  } catch (e) {
+    return { products: [], error: e.message };
+  } finally {
+    try { if (dbOff) dbOff.close(); } catch (_) { swallow('server:5932', _); }
+  }
+}
 app.get('/api/off/search', (req, res) => {
   const q = (req.query.q || '').trim();
   if (!q || q.length < 2) return res.json({ products: [] });
   if (!fs.existsSync(OFF_DB)) {
     return res.status(503).json({ error: 'Base OpenFoodFacts non disponible — import en cours ou non lancé.' });
   }
-  let dbOff = null;
+  const out = foodnoteOffSearchSqlite(q);
+  if (out && out.error) return res.status(500).json({ error: out.error });
+  res.json({ products: (out && out.products) || [], source: 'local', barcode_ready: !!(out && out.barcode_ready) });
+});
+
+// Résout une liste d'aliments (nom + qty) contre base perso > CIQUAL > OFF.
+// Renvoie les valeurs /100g + totales + la source. Utilisé par le flux recette
+// pour remplacer les estimations Groq par des valeurs réelles quand un match existe.
+app.post('/api/nutrition/resolve', requireUser, async (req, res) => {
   try {
-    dbOff = openOffSqliteReadonly();
-    if (!tableExistsSqlite(dbOff, 'aliments')) return res.json({ products: [], error: 'Table aliments absente dans off.db' });
-    const cols = getOffColumnsSqlite(dbOff);
-    const selectCode = cols.includes('code') ? 'code' : "NULL AS code";
-    const stmt = dbOff.prepare(`
-      SELECT ${selectCode}, nom, marque, kcal100, prot100, gluc100, lip100, fibres100
-      FROM aliments
-      WHERE nom LIKE ?
-        AND kcal100 IS NOT NULL
-        AND kcal100 > 0
-        AND kcal100 < 1000
-      ORDER BY
-        CASE WHEN nom LIKE ? THEN 0 ELSE 1 END,
-        CASE WHEN marque IS NOT NULL AND marque != '' THEN 0 ELSE 1 END,
-        (CASE WHEN prot100 IS NOT NULL THEN 1 ELSE 0 END +
-         CASE WHEN gluc100 IS NOT NULL THEN 1 ELSE 0 END +
-         CASE WHEN lip100  IS NOT NULL THEN 1 ELSE 0 END) DESC,
-        LENGTH(nom)
-      LIMIT 15
-    `);
-    const rows = stmt.all('%' + q + '%', q + '%');
-    const seen = new Map();
-    const deduped = [];
-    for (const r of rows) {
-      const key = (r.code || '') || ((r.nom||'').toLowerCase().trim() + '|' + (r.marque||'').toLowerCase().trim());
-      if (!seen.has(key)) { seen.set(key, true); deduped.push(r); }
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    const out = [];
+    for (const it of items.slice(0, 40)) {
+      const name = String(it?.name || it?.nom || '').trim();
+      const qty = Math.max(0, Number(it?.qty ?? it?.quantity ?? 100) || 0);
+      if (!name) { out.push({ name, qty, nutrition_source: 'none' }); continue; }
+      let ref = null;
+      try { ref = await foodnoteVisionNutritionReference(req.foodnoteUserId, name); } catch (_) { swallow('server:5958', _); }
+      if (ref && Number(ref.kcal100 || 0) > 0) {
+        const kcal100 = Math.round(Number(ref.kcal100 || 0) || 0);
+        const prot100 = Math.round((Number(ref.prot100 || 0) || 0) * 10) / 10;
+        const gluc100 = Math.round((Number(ref.gluc100 || 0) || 0) * 10) / 10;
+        const lip100 = Math.round((Number(ref.lip100 || 0) || 0) * 10) / 10;
+        out.push({
+          name, qty, ref_nom: ref.nom || ref.name || name,
+          kcal100, prot100, gluc100, lip100,
+          kcal: Math.round(kcal100 * qty / 100),
+          prot: Math.round((prot100 * qty / 100) * 10) / 10,
+          gluc: Math.round((gluc100 * qty / 100) * 10) / 10,
+          lip: Math.round((lip100 * qty / 100) * 10) / 10,
+          nutrition_source: ref.nutrition_source || 'reference'
+        });
+      } else {
+        out.push({ name, qty, nutrition_source: 'none' });
+      }
     }
-    res.json({ products: deduped.slice(0, 10), source: 'local', barcode_ready: cols.includes('code') });
-  } catch(e) {
-    res.status(500).json({ error: e.message });
-  } finally {
-    try { if (dbOff) dbOff.close(); } catch(_) {}
-  }
+    res.json({ ok: true, items: out });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 
 app.get('/api/off/barcode/:code', (req, res) => {
@@ -5411,7 +6008,7 @@ app.get('/api/off/barcode/:code', (req, res) => {
   } catch(e) {
     res.status(500).json({ found: false, error: e.message });
   } finally {
-    try { if (dbOff) dbOff.close(); } catch(_) {}
+    try { if (dbOff) dbOff.close(); } catch (_) { swallow('server:6004', _); }
   }
 });
 
@@ -5421,20 +6018,81 @@ app.get('/api/off/status', (req, res) => {
 
 // ── CIQUAL local search / status / import ────────────────────
 const CIQUAL_JSON_FILES = [
-  path.join(DATA_DIR, 'ciqual_data.json'),
-  path.join(__dirname, 'ciqual_data.json')
+  DATA_PATHS.ciqualJson,
+  path.join(PUBLIC_DIR, 'assets', 'data', 'ciqual.json')
 ];
 const CIQUAL_XML_CANDIDATES = {
-  alim: [path.join(DATA_DIR, 'alim.xml'), path.join(DATA_DIR, 'alim_2025_11_03.xml'), path.join(__dirname, 'alim.xml'), path.join(__dirname, 'alim_2025_11_03.xml')],
-  compo: [path.join(DATA_DIR, 'compo.xml'), path.join(DATA_DIR, 'compo_2025_11_03.xml'), path.join(__dirname, 'compo.xml'), path.join(__dirname, 'compo_2025_11_03.xml')],
-  grp: [path.join(DATA_DIR, 'grp.xml'), path.join(DATA_DIR, 'alim_grp_2025_11_03.xml'), path.join(__dirname, 'grp.xml'), path.join(__dirname, 'alim_grp_2025_11_03.xml')],
-  const: [path.join(DATA_DIR, 'const.xml'), path.join(DATA_DIR, 'const_2025_11_03.xml'), path.join(__dirname, 'const.xml'), path.join(__dirname, 'const_2025_11_03.xml')],
+  alim: [path.join(DATA_PATHS.ciqualDir, 'alim.xml'), path.join(DATA_PATHS.ciqualDir, 'alim_2025_11_03.xml')],
+  compo: [path.join(DATA_PATHS.ciqualDir, 'compo.xml'), path.join(DATA_PATHS.ciqualDir, 'compo_2025_11_03.xml')],
+  grp: [path.join(DATA_PATHS.ciqualDir, 'grp.xml'), path.join(DATA_PATHS.ciqualDir, 'alim_grp_2025_11_03.xml')],
+  const: [path.join(DATA_PATHS.ciqualDir, 'const.xml'), path.join(DATA_PATHS.ciqualDir, 'const_2025_11_03.xml')],
 };
 let ciqualCache = null;
-let ciqImportRunning = false;
+let ciqualProc = null;
+let ciqualRunningKind = '';
 
 function normalizeStr(s) {
-  return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return (s || '').toString()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+function foodnoteSearchTokensServer(s) {
+  return Array.from(new Set(normalizeStr(s).split(' ').filter(Boolean)));
+}
+function foodnoteNormalizedSearchScore(text, query) {
+  const n = normalizeStr(text);
+  const q = normalizeStr(query);
+  if (!n || !q) return 0;
+  if (n === q) return 120;
+  if (n.startsWith(q)) return 108;
+  if (n.includes(q)) return 94;
+  const nt = foodnoteSearchTokensServer(n);
+  const qt = foodnoteSearchTokensServer(q);
+  if (qt.length > 1) {
+    let score = 70;
+    for (const token of qt) {
+      let best = 0;
+      for (const word of nt) {
+        if (word === token) best = Math.max(best, 18);
+        else if (word.startsWith(token) || token.startsWith(word)) best = Math.max(best, 14);
+        else if (token.length >= 3 && word.includes(token)) best = Math.max(best, 10);
+      }
+      if (!best) return 0;
+      score += best;
+    }
+    return score;
+  }
+  if (nt.some(word => word.startsWith(q))) return 82;
+  return 0;
+}
+
+// SQLite LIKE n'est pas accent-insensible. Pour OpenFoodFacts (table très grosse),
+// on garde le filtrage SQL mais on génère quelques variantes françaises courantes.
+// Cela évite de scanner toute la table en JavaScript tout en permettant creme/crème,
+// pate/pâté, etc. Le nombre de variantes est volontairement borné.
+function foodnoteAccentVariants(token, maxVariants = 32) {
+  const map = {
+    a: ['a','à','â','ä'], e: ['e','é','è','ê','ë'], i: ['i','î','ï'],
+    o: ['o','ô','ö'], u: ['u','ù','û','ü'], c: ['c','ç']
+  };
+  let variants = [''];
+  for (const ch of normalizeStr(token).replace(/ /g, '')) {
+    const choices = map[ch] || [ch];
+    const next = [];
+    for (const prefix of variants) {
+      for (const choice of choices) {
+        next.push(prefix + choice);
+        if (next.length >= maxVariants) break;
+      }
+      if (next.length >= maxVariants) break;
+    }
+    variants = next.length ? next : variants.map(v => v + ch);
+  }
+  return Array.from(new Set(variants)).slice(0, maxVariants);
 }
 function firstExisting(paths) {
   return paths.find(f => fs.existsSync(f)) || null;
@@ -5474,16 +6132,16 @@ function getCiqualJsonStatus() {
 }
 async function getCiqualSqliteStatus() {
   if (!fs.existsSync(OFF_DB)) return { available: false, count: 0, db: null };
+  let dbOff = null;
   try {
-    const dbOff = await getSQLDB();
-    const check = dbOff.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='ciqual'");
-    if (!check.length) { dbOff.close(); return { available: false, count: 0, db: fileInfo(OFF_DB) }; }
-    const r = dbOff.exec("SELECT COUNT(*) FROM ciqual");
-    const count = r.length > 0 ? Number(r[0].values[0][0] || 0) : 0;
-    dbOff.close();
+    dbOff = openOffSqliteReadonly();
+    if (!tableExistsSqlite(dbOff, 'ciqual')) return { available: false, count: 0, db: fileInfo(OFF_DB) };
+    const count = Number(dbOff.prepare('SELECT COUNT(*) AS n FROM ciqual').get().n || 0);
     return { available: count > 0, count, db: fileInfo(OFF_DB) };
   } catch(e) {
     return { available: false, count: 0, error: e.message, db: fileInfo(OFF_DB) };
+  } finally {
+    try { if (dbOff) dbOff.close(); } catch (_) { swallow('server:6137', _); }
   }
 }
 function foodnoteCiqualNum(v) {
@@ -5579,19 +6237,34 @@ function sanitizeCiqualNutritionRows(rows) {
   return Array.isArray(rows) ? rows.map(sanitizeCiqualNutritionRow) : rows;
 }
 
-async function searchCiqualSqlite(q) {
+let ciqualSqliteSearchCache = { mtimeMs: 0, size: 0, rows: [] };
+function loadCiqualSqliteRowsForSearch() {
   if (!fs.existsSync(OFF_DB)) return null;
-  const dbOff = await getSQLDB();
-  const check = dbOff.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='ciqual'");
-  if (!check.length) { dbOff.close(); return null; }
-  const stmt = dbOff.prepare(
-    'SELECT nom, groupe, kcal100, prot100, gluc100, lip100, fibres100, sel100 FROM ciqual WHERE nom LIKE ? ORDER BY CASE WHEN nom LIKE ? THEN 0 ELSE 1 END, LENGTH(nom) LIMIT 20'
-  );
-  const rows = [];
-  stmt.bind(['%' + q + '%', q + '%']);
-  while (stmt.step()) rows.push(sanitizeCiqualNutritionRow(stmt.getAsObject()));
-  stmt.free(); dbOff.close();
-  return rows;
+  const st = fs.statSync(OFF_DB);
+  if (ciqualSqliteSearchCache.rows.length && ciqualSqliteSearchCache.mtimeMs === st.mtimeMs && ciqualSqliteSearchCache.size === st.size) {
+    return ciqualSqliteSearchCache.rows;
+  }
+  let dbOff = null;
+  try {
+    dbOff = openOffSqliteReadonly();
+    if (!tableExistsSqlite(dbOff, 'ciqual')) return null;
+    const rows = dbOff.prepare('SELECT nom, groupe, kcal100, prot100, gluc100, lip100, fibres100, sel100 FROM ciqual').all();
+    ciqualSqliteSearchCache = { mtimeMs: st.mtimeMs, size: st.size, rows };
+    return rows;
+  } finally {
+    try { if (dbOff) dbOff.close(); } catch (_) { swallow('server:6248', _); }
+  }
+}
+async function searchCiqualSqlite(q, limit = 20) {
+  const rows = loadCiqualSqliteRowsForSearch();
+  if (!rows) return null;
+  const wanted = Math.min(Math.max(Number(limit) || 20, 1), 50);
+  return rows
+    .map(row => ({ row, score: foodnoteNormalizedSearchScore((row.nom || '') + ' ' + (row.groupe || ''), q) }))
+    .filter(x => x.score > 0)
+    .sort((a, b) => b.score - a.score || String(a.row.nom || '').length - String(b.row.nom || '').length)
+    .slice(0, wanted)
+    .map(x => sanitizeCiqualNutritionRow(x.row));
 }
 function loadCiqualJsonCache() {
   const file = firstExisting(CIQUAL_JSON_FILES);
@@ -5607,12 +6280,15 @@ app.get('/api/ciqual/search', async (req, res) => {
   const q = (req.query.q || '').trim();
   if (!q || q.length < 2) return res.json({ products: [] });
   try {
-    const sqliteRows = await searchCiqualSqlite(q);
+    const sqliteRows = await searchCiqualSqlite(q, req.query.limit);
     if (sqliteRows && sqliteRows.length) return res.json({ products: sqliteRows, source: 'sqlite' });
     const nq = normalizeStr(q);
     const rows = loadCiqualJsonCache()
-      .filter(a => a.nom && normalizeStr(a.nom).includes(nq))
-      .slice(0, 20)
+      .map(a => ({ a, score: foodnoteNormalizedSearchScore((a.nom || '') + ' ' + (a.groupe || ''), nq) }))
+      .filter(x => x.score > 0)
+      .sort((x, y) => y.score - x.score)
+      .slice(0, Math.min(Math.max(Number(req.query.limit) || 20, 1), 50))
+      .map(x => x.a)
       .map(sanitizeCiqualNutritionRow);
     res.json({ products: rows, source: rows.length ? 'json' : 'none' });
   } catch(e) {
@@ -5624,12 +6300,15 @@ app.get('/api/ciqual/data', async (req, res) => {
   try {
     const q = (req.query.q || '').trim();
     if (!q) return res.json([]);
-    const sqliteRows = await searchCiqualSqlite(q);
+    const sqliteRows = await searchCiqualSqlite(q, req.query.limit);
     if (sqliteRows && sqliteRows.length) return res.json(sqliteRows);
     const nq = normalizeStr(q);
     const results = loadCiqualJsonCache()
-      .filter(a => a.nom && normalizeStr(a.nom).includes(nq))
-      .slice(0, 20)
+      .map(a => ({ a, score: foodnoteNormalizedSearchScore((a.nom || '') + ' ' + (a.groupe || ''), nq) }))
+      .filter(x => x.score > 0)
+      .sort((x, y) => y.score - x.score)
+      .slice(0, Math.min(Math.max(Number(req.query.limit) || 20, 1), 50))
+      .map(x => x.a)
       .map(sanitizeCiqualNutritionRow);
     res.json(results);
   } catch(e) {
@@ -5652,24 +6331,42 @@ app.get('/api/ciqual/status', async (req, res) => {
       json,
       xml,
       can_import: xml.ready,
-      running: ciqImportRunning,
-      manual_download_required: !xml.ready,
+      can_update: !!getCiqualUpdateScript(),
+      running: isCiqualOperationRunning(),
+      manual_download_required: !xml.ready && !getCiqualUpdateScript(),
       xml_provided: xml.ready,
       auto_import_enabled: process.env.FOODNOTE_CIQUAL_AUTO_IMPORT !== '0',
       import_button_useful: xml.ready,
+      update_button_useful: !!getCiqualUpdateScript(),
       import_script_available: !!getCiqualImportScript(),
+      download_script_available: !!getCiqualDownloadScript(),
+      update_script_available: !!getCiqualUpdateScript(),
       message: available
         ? 'Base CIQUAL disponible localement.'
-        : (xml.ready ? (xml.const ? 'Fichiers XML CIQUAL détectés : import automatique au démarrage ou import manuel possible.' : 'Fichiers CIQUAL détectés sans const.xml : import possible en mode secours, mais const.xml est recommandé pour éviter les erreurs de mapping.') : 'Base CIQUAL absente : les XML officiels peuvent être téléchargés dans /data ou copiés manuellement (alim.xml, compo.xml et idéalement const.xml).')
+        : (xml.ready ? (xml.const ? 'Fichiers XML CIQUAL détectés : import automatique au démarrage ou import manuel possible.' : 'Fichiers CIQUAL détectés sans const.xml : import possible en mode secours, mais const.xml est recommandé pour éviter les erreurs de mapping.') : 'Base CIQUAL absente : les XML officiels peuvent être téléchargés dans /data/reference/ciqual ou copiés manuellement (alim.xml, compo.xml et idéalement const.xml).')
     });
   } catch(e) {
-    res.json({ available: false, source: 'none', count: 0, error: e.message, xml: getCiqualXmlStatus(), running: ciqImportRunning });
+    res.json({ available: false, source: 'none', count: 0, error: e.message, xml: getCiqualXmlStatus(), running: isCiqualOperationRunning() });
   }
 });
 
-function appendCiqualLog(line) {
-  const logFile = path.join(DATA_DIR, 'ciqual_update.log');
+function getCiqualLogFile() { return DATA_PATHS.ciqualLog; }
+function getCiqualPidFile() { return DATA_PATHS.ciqualPid; }
+function isCiqualOperationRunning() {
+  if (ciqualProc && ciqualProc.exitCode === null && ciqualProc.signalCode === null) return true;
+  const pidFile = getCiqualPidFile();
   try {
+    if (!fs.existsSync(pidFile)) return false;
+    const pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+    if (!pid) return false;
+    try { process.kill(pid, 0); return true; }
+    catch (_) { try { fs.unlinkSync(pidFile); } catch (e) { swallow('server:6356', e); } return false; }
+  } catch(e) { return false; }
+}
+function appendCiqualLog(line) {
+  const logFile = getCiqualLogFile();
+  try {
+    ensureDataLayout(DATA_PATHS);
     fs.writeFileSync(logFile, '[' + new Date().toISOString() + '] ' + line + '\n', { flag: 'a' });
   } catch(e) {
     console.error('CIQUAL log erreur:', e.message);
@@ -5677,54 +6374,86 @@ function appendCiqualLog(line) {
 }
 
 function getCiqualImportScript() {
-  const candidates = [
-    path.join('/app', 'import_ciqual.py'),
-    path.join(__dirname, 'import_ciqual.py')
-  ];
+  const candidates = [path.join(CIQUAL_SCRIPTS_DIR, 'import.py')];
   return candidates.find(f => fs.existsSync(f)) || null;
 }
 
+function getCiqualDownloadScript() {
+  const candidates = [path.join(CIQUAL_SCRIPTS_DIR, 'download.py')];
+  return candidates.find(f => fs.existsSync(f)) || null;
+}
+
+function getCiqualUpdateScript() {
+  const candidates = [path.join(CIQUAL_SCRIPTS_DIR, 'update.sh')];
+  return candidates.find(f => fs.existsSync(f)) || null;
+}
+
+
+function startCiqualProcess(kind, command, args, cwd) {
+  if (isCiqualOperationRunning()) return { ok: false, running: true, error: 'Opération CIQUAL déjà en cours' };
+  const { spawn } = require('child_process');
+  const logFile = getCiqualLogFile();
+  const pidFile = getCiqualPidFile();
+  const title = kind === 'update' ? 'Mise à jour CIQUAL' : 'Import CIQUAL';
+  try {
+    ensureDataLayout(DATA_PATHS);
+    fs.writeFileSync(logFile,
+      'FoodNote — ' + title + ' depuis l’interface\n' +
+      'Début : ' + new Date().toISOString() + '\n' +
+      'Commande : ' + [command].concat(args || []).join(' ') + '\n\n'
+    );
+    const out = fs.openSync(logFile, 'a');
+    const err = fs.openSync(logFile, 'a');
+    ciqualRunningKind = kind;
+    ciqualProc = spawn(command, args || [], {
+      cwd: cwd || '/app',
+      env: { ...process.env, DATA_DIR, CIQUAL_DIR: DATA_PATHS.ciqualDir, OFF_DB, FOODNOTE_LOG_DIR: DATA_PATHS.logsDir, FOODNOTE_RUNTIME_DIR: DATA_PATHS.runtimeDir },
+      detached: false,
+      stdio: ['ignore', out, err]
+    });
+    fs.writeFileSync(pidFile, String(ciqualProc.pid));
+    ciqualProc.on('exit', (code, signal) => {
+      try { fs.appendFileSync(logFile, '\nFin : ' + new Date().toISOString() + ' | code=' + code + ' signal=' + (signal || '') + '\n'); } catch (e) { swallow('server:6409', e); }
+      try { fs.unlinkSync(pidFile); } catch (e) { swallow('server:6410', e); }
+      try { fs.closeSync(out); } catch (e) { swallow('server:6411', e); }
+      try { fs.closeSync(err); } catch (e) { swallow('server:6412', e); }
+      ciqualCache = null;
+      ciqualRunningKind = '';
+      ciqualProc = null;
+    });
+    ciqualProc.on('error', (e) => {
+      try { fs.appendFileSync(logFile, '\nERREUR lancement CIQUAL : ' + e.message + '\n'); } catch (_) { swallow('server:6418', _); }
+      try { fs.unlinkSync(pidFile); } catch (_) { swallow('server:6419', _); }
+      ciqualRunningKind = '';
+      ciqualProc = null;
+    });
+    return { ok: true, running: true, kind, pid: ciqualProc.pid, log: '/api/ciqual/log' };
+  } catch(e) {
+    ciqualRunningKind = '';
+    ciqualProc = null;
+    return { ok: false, status: 500, error: e.message };
+  }
+}
+
 function startCiqualImport(reason = 'manual') {
-  if (ciqImportRunning) return { ok: false, error: 'Import déjà en cours' };
   const xml = getCiqualXmlStatus();
   if (!xml.ready) {
     return {
       ok: false,
       status: 400,
-      error: 'Fichiers CIQUAL manquants : alim.xml et compo.xml doivent être présents dans /data ou téléchargés avec download_ciqual.py.',
+      error: 'Fichiers CIQUAL manquants : alim.xml et compo.xml doivent être présents dans /data/reference/ciqual ou téléchargés avec le bouton CIQUAL.',
       xml
     };
   }
   const script = getCiqualImportScript();
-  if (!script) {
-    return { ok: false, status: 500, error: 'Script import_ciqual.py introuvable dans /app.', xml };
-  }
+  if (!script) return { ok: false, status: 500, error: 'Script CIQUAL import.py introuvable dans scripts/data/ciqual.', xml };
+  return startCiqualProcess('import', 'python3', [script, '--data-dir', DATA_PATHS.ciqualDir, '--json-out', DATA_PATHS.ciqualJson, '--db-out', OFF_DB], path.dirname(script));
+}
 
-  const { spawn } = require('child_process');
-  const logFile = path.join(DATA_DIR, 'ciqual_update.log');
-  try {
-    appendCiqualLog((reason === 'auto' ? 'Import CIQUAL automatique' : 'Import CIQUAL manuel') + ' lancé');
-    ciqImportRunning = true;
-    const proc = spawn('python3', [script], {
-      cwd: path.dirname(script),
-      detached: true,
-      stdio: ['ignore', fs.openSync(logFile, 'a'), fs.openSync(logFile, 'a')]
-    });
-    proc.unref();
-    proc.on('exit', (code) => {
-      ciqImportRunning = false;
-      ciqualCache = null;
-      appendCiqualLog('Import CIQUAL terminé avec code ' + code);
-    });
-    proc.on('error', (err) => {
-      ciqImportRunning = false;
-      appendCiqualLog('Erreur import CIQUAL : ' + err.message);
-    });
-    return { ok: true, xml, script, reason };
-  } catch(e) {
-    ciqImportRunning = false;
-    return { ok: false, status: 500, error: e.message, xml };
-  }
+function startCiqualUpdate(reason = 'manual') {
+  const script = getCiqualUpdateScript();
+  if (!script) return { ok: false, status: 500, error: 'Script CIQUAL update.sh introuvable dans scripts/data/ciqual.' };
+  return startCiqualProcess('update', 'sh', [script], path.dirname(script));
 }
 
 async function maybeAutoImportCiqualOnStartup() {
@@ -5746,12 +6475,18 @@ app.post('/api/ciqual/import', (req, res) => {
   res.json(result);
 });
 
+app.post('/api/ciqual/update', (req, res) => {
+  const result = startCiqualUpdate('manual');
+  if (!result.ok) return res.status(result.status || 400).json(result);
+  res.json(result);
+});
+
 app.get('/api/ciqual/log', (req, res) => {
-  const logFile = path.join(DATA_DIR, 'ciqual_update.log');
+  const logFile = DATA_PATHS.ciqualLog;
   try {
-    if (!fs.existsSync(logFile)) return res.json({ log: 'Aucun log disponible.', running: ciqImportRunning });
+    if (!fs.existsSync(logFile)) return res.json({ log: 'Aucun log disponible.', running: isCiqualOperationRunning() });
     const lines = fs.readFileSync(logFile, 'utf8').split('\n').slice(-40).join('\n');
-    res.json({ log: lines, running: ciqImportRunning });
+    res.json({ log: lines, running: isCiqualOperationRunning() });
   } catch(e) { res.json({ log: e.message, running: false }); }
 });
 
@@ -5762,63 +6497,6 @@ function profileDefault() {
   return { prenom:'', phaseLabel:'Mon suivi nutritionnel', cibleKcal:2000, cibleProt:120, cibleGluc:220, cibleLip:70 };
 }
 
-app.get('/api/profile', requireUser, (req, res) => {
-  try {
-    const row = db.prepare('SELECT data_json, updated_at FROM profiles WHERE user_id=?').get(req.foodnoteUserId);
-    if (!row) return res.json({ user_id:req.foodnoteUserId, exists:false, profile:profileDefault(), updated_at:null });
-    res.json({ user_id:req.foodnoteUserId, exists:true, profile:safeJsonParse(row.data_json, profileDefault()), updated_at:row.updated_at });
-  } catch(e) { res.status(500).json({ error:e.message }); }
-});
-
-app.post('/api/profile', requireUser, (req, res) => {
-  try {
-    const profile = req.body && req.body.profile ? req.body.profile : req.body;
-    if (!profile || typeof profile !== 'object') return res.status(400).json({ error:'Profil invalide' });
-    const displayName = profile.prenom || profile.name || null;
-    ensureUser(req.foodnoteUserId, displayName);
-    db.prepare(`
-      INSERT INTO profiles (user_id, data_json, updated_at)
-      VALUES (?, ?, CURRENT_TIMESTAMP)
-      ON CONFLICT(user_id) DO UPDATE SET data_json=excluded.data_json, updated_at=CURRENT_TIMESTAMP
-    `).run(req.foodnoteUserId, JSON.stringify(profile, null, 2));
-    if (displayName) {
-      db.prepare('UPDATE users SET display_name=?, updated_at=CURRENT_TIMESTAMP WHERE id=?').run(displayName, req.foodnoteUserId);
-    }
-    // Si le profil contient le programme de phases, on le garde aussi dans la table phases.
-    if (Array.isArray(profile.phases)) {
-      db.prepare('DELETE FROM phases WHERE user_id=?').run(req.foodnoteUserId);
-      const ins = db.prepare(`
-        INSERT INTO phases (user_id, name, weeks, kcal_target, prot_target, gluc_target, lip_target, order_index, raw_json, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-      `);
-      const tx = db.transaction((items) => {
-        items.forEach((ph, idx) => ins.run(
-          req.foodnoteUserId,
-          ph.label || ph.name || ph.id || ('Phase ' + (idx+1)),
-          Number(ph.weeks || 1),
-          ph.kcalTarget ?? ph.cibleKcal ?? null,
-          ph.protTarget ?? ph.cibleProt ?? null,
-          ph.glucTarget ?? ph.cibleGluc ?? null,
-          ph.lipTarget ?? ph.cibleLip ?? null,
-          idx,
-          JSON.stringify(ph)
-        ));
-      });
-      tx(profile.phases);
-    }
-    res.json({ ok:true, user_id:req.foodnoteUserId, profile });
-  } catch(e) { res.status(500).json({ error:e.message }); }
-});
-
-app.get('/api/settings', requireUser, (req, res) => {
-  try {
-    const rows = db.prepare('SELECT key, value_json, updated_at FROM settings WHERE user_id=? ORDER BY key').all(req.foodnoteUserId);
-    const settings = {};
-    for (const r of rows) settings[r.key] = safeJsonParse(r.value_json, null);
-    res.json({ user_id:req.foodnoteUserId, settings });
-  } catch(e) { res.status(500).json({ error:e.message }); }
-});
-
 app.get('/api/settings/:key', requireUser, (req, res) => {
   try {
     const row = db.prepare('SELECT value_json, updated_at FROM settings WHERE user_id=? AND key=?').get(req.foodnoteUserId, req.params.key);
@@ -5826,19 +6504,6 @@ app.get('/api/settings/:key', requireUser, (req, res) => {
     res.json({ user_id:req.foodnoteUserId, key:req.params.key, exists:true, value:safeJsonParse(row.value_json, null), updated_at:row.updated_at });
   } catch(e) { res.status(500).json({ error:e.message }); }
 });
-
-app.post('/api/settings/:key', requireUser, (req, res) => {
-  try {
-    const value = req.body && Object.prototype.hasOwnProperty.call(req.body, 'value') ? req.body.value : req.body;
-    db.prepare(`
-      INSERT INTO settings (user_id, key, value_json, updated_at)
-      VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-      ON CONFLICT(user_id, key) DO UPDATE SET value_json=excluded.value_json, updated_at=CURRENT_TIMESTAMP
-    `).run(req.foodnoteUserId, req.params.key, JSON.stringify(value));
-    res.json({ ok:true, user_id:req.foodnoteUserId, key:req.params.key, value });
-  } catch(e) { res.status(500).json({ error:e.message }); }
-});
-
 
 app.post('/api/admin/repair-profile-targets', requireUser, (req, res) => {
   try {
@@ -5897,13 +6562,13 @@ let offUpdateRunning = false;
 let offUpdateProc = null;
 function isOffUpdateRunning() {
   if (offUpdateProc && offUpdateProc.exitCode === null && offUpdateProc.signalCode === null) return true;
-  const pidFile = path.join(DATA_DIR, 'off_update.pid');
+  const pidFile = DATA_PATHS.offPid;
   try {
     if (!fs.existsSync(pidFile)) return false;
     const pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
     if (!pid) return false;
     try { process.kill(pid, 0); return true; }
-    catch (_) { try { fs.unlinkSync(pidFile); } catch(e) {} return false; }
+    catch (_) { try { fs.unlinkSync(pidFile); } catch (e) { swallow('server:6564', e); } return false; }
   } catch(e) { return false; }
 }
 function startOffUpdate(req, res) {
@@ -5911,36 +6576,36 @@ function startOffUpdate(req, res) {
     return res.json({ ok: false, running: true, error: 'Mise à jour OpenFoodFacts déjà en cours' });
   }
   const { spawn } = require('child_process');
-  const logFile = path.join(DATA_DIR, 'off_update.log');
-  const pidFile = path.join(DATA_DIR, 'off_update.pid');
+  const logFile = DATA_PATHS.offLog;
+  const pidFile = DATA_PATHS.offPid;
   try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+    ensureDataLayout(DATA_PATHS);
     fs.writeFileSync(logFile,
       'FoodNote v10.54 — lancement OpenFoodFacts depuis l’interface\n' +
-      'Commande équivalente : docker exec journal-nutrition sh /app/update_off.sh\n' +
+      'Commande équivalente : docker exec foodnote sh /app/scripts/data/openfoodfacts/update.sh\n' +
       'Début : ' + new Date().toISOString() + '\n\n'
     );
     offUpdateRunning = true;
     const out = fs.openSync(logFile, 'a');
     const err = fs.openSync(logFile, 'a');
-    offUpdateProc = spawn('sh', ['/app/update_off.sh'], {
+    offUpdateProc = spawn('sh', [path.join(OFF_SCRIPTS_DIR, 'update.sh')], {
       cwd: '/app',
-      env: { ...process.env, DATA_DIR },
+      env: { ...process.env, DATA_DIR, CIQUAL_DIR: DATA_PATHS.ciqualDir, OFF_DB, FOODNOTE_LOG_DIR: DATA_PATHS.logsDir, FOODNOTE_RUNTIME_DIR: DATA_PATHS.runtimeDir },
       detached: false,
       stdio: ['ignore', out, err]
     });
     fs.writeFileSync(pidFile, String(offUpdateProc.pid));
     offUpdateProc.on('exit', (code, signal) => {
       offUpdateRunning = false;
-      try { fs.appendFileSync(logFile, '\nFin : ' + new Date().toISOString() + ' | code=' + code + ' signal=' + (signal || '') + '\n'); } catch(e) {}
-      try { fs.unlinkSync(pidFile); } catch(e) {}
-      try { fs.closeSync(out); } catch(e) {}
-      try { fs.closeSync(err); } catch(e) {}
+      try { fs.appendFileSync(logFile, '\nFin : ' + new Date().toISOString() + ' | code=' + code + ' signal=' + (signal || '') + '\n'); } catch (e) { swallow('server:6593', e); }
+      try { fs.unlinkSync(pidFile); } catch (e) { swallow('server:6594', e); }
+      try { fs.closeSync(out); } catch (e) { swallow('server:6595', e); }
+      try { fs.closeSync(err); } catch (e) { swallow('server:6596', e); }
     });
     offUpdateProc.on('error', (e) => {
       offUpdateRunning = false;
-      try { fs.appendFileSync(logFile, '\nERREUR lancement UI : ' + e.message + '\n'); } catch(_) {}
-      try { fs.unlinkSync(pidFile); } catch(_) {}
+      try { fs.appendFileSync(logFile, '\nERREUR lancement UI : ' + e.message + '\n'); } catch (_) { swallow('server:6600', _); }
+      try { fs.unlinkSync(pidFile); } catch (_) { swallow('server:6601', _); }
     });
     res.json({ ok: true, running: true, pid: offUpdateProc.pid, log: '/api/off/log' });
   } catch(e) {
@@ -5952,7 +6617,7 @@ app.post('/api/off/update', startOffUpdate);
 app.get('/api/off/update', startOffUpdate);
 
 app.get('/api/off/log', (req, res) => {
-  const logFile = path.join(DATA_DIR, 'off_update.log');
+  const logFile = DATA_PATHS.offLog;
   try {
     const running = offUpdateRunning || isOffUpdateRunning();
     if (!fs.existsSync(logFile)) return res.json({ log: 'Aucun log disponible.', running });
@@ -5989,51 +6654,136 @@ function foodnoteMaskSecret(value) {
   return key.slice(0, 6) + '…' + key.slice(-4);
 }
 
-function foodnoteReadStoredGroqKey(userId) {
+function foodnoteReadStoredGroqKey(userId, secretKey) {
+  secretKey = secretKey || GROQ_SECRET_KEY;
   if (!foodnoteGroqSqliteSecretStorageEnabled()) {
     return { key: '', source: 'sqlite_disabled' };
   }
 
   try {
-    const row = db.prepare('SELECT value FROM secrets WHERE user_id=? AND key=?').get(userId, GROQ_SECRET_KEY);
+    const row = db.prepare('SELECT value FROM secrets WHERE user_id=? AND key=?').get(userId, secretKey);
     const key = foodnoteCleanGroqKey(row?.value);
     if (key) return { key, source: 'sqlite' };
-  } catch (_) {}
+  } catch (_) { swallow('server:6660', _); }
 
-  // Compatibilité : si une ancienne version a écrit la clé dans settings, on la récupère
-  // seulement quand le stockage SQLite des secrets est explicitement activé.
-  try {
-    const row = db.prepare('SELECT value_json FROM settings WHERE user_id=? AND key=?').get(userId, GROQ_SECRET_KEY);
-    const parsed = row ? safeJsonParse(row.value_json, null) : null;
-    const legacyKey = foodnoteCleanGroqKey(typeof parsed === 'string' ? parsed : (parsed?.key || parsed?.value || ''));
-    if (legacyKey) {
-      foodnoteWriteStoredGroqKey(userId, legacyKey);
-      db.prepare('DELETE FROM settings WHERE user_id=? AND key=?').run(userId, GROQ_SECRET_KEY);
-      return { key: legacyKey, source: 'sqlite' };
-    }
-  } catch (_) {}
+  // Compatibilité : migration d'une ancienne clé écrite dans settings — Groq uniquement.
+  if (secretKey === GROQ_SECRET_KEY) {
+    try {
+      const row = db.prepare('SELECT value_json FROM settings WHERE user_id=? AND key=?').get(userId, GROQ_SECRET_KEY);
+      const parsed = row ? safeJsonParse(row.value_json, null) : null;
+      const legacyKey = foodnoteCleanGroqKey(typeof parsed === 'string' ? parsed : (parsed?.key || parsed?.value || ''));
+      if (legacyKey) {
+        foodnoteWriteStoredGroqKey(userId, legacyKey);
+        db.prepare('DELETE FROM settings WHERE user_id=? AND key=?').run(userId, GROQ_SECRET_KEY);
+        return { key: legacyKey, source: 'sqlite' };
+      }
+    } catch (_) { swallow('server:6673', _); }
+  }
 
   return { key: '', source: 'none' };
 }
 
-function foodnoteWriteStoredGroqKey(userId, key) {
+function foodnoteWriteStoredGroqKey(userId, key, secretKey) {
+  secretKey = secretKey || GROQ_SECRET_KEY;
   if (!foodnoteGroqSqliteSecretStorageEnabled()) {
-    const err = new Error('Stockage SQLite des clés IA désactivé. Configure GROQ_API_KEY dans Docker ou active FOODNOTE_ALLOW_UI_SECRET_STORAGE=1.');
+    const err = new Error('Stockage SQLite des clés IA désactivé. Configure la clé dans Docker ou active FOODNOTE_ALLOW_UI_SECRET_STORAGE=1.');
     err.statusCode = 403;
     throw err;
   }
   const clean = foodnoteCleanGroqKey(key);
-  if (!clean) throw new Error('Clé Groq vide.');
+  if (!clean) throw new Error('Clé IA vide.');
   db.prepare(`
     INSERT INTO secrets (user_id, key, value, updated_at)
     VALUES (?, ?, ?, CURRENT_TIMESTAMP)
     ON CONFLICT(user_id, key) DO UPDATE SET value=excluded.value, updated_at=CURRENT_TIMESTAMP
-  `).run(userId, GROQ_SECRET_KEY, clean);
+  `).run(userId, secretKey, clean);
   return clean;
+}
+
+// ── Fournisseur IA switchable (Groq par défaut, Mistral en option) ──────────
+// Bascule via l'env FOODNOTE_AI_PROVIDER = "groq" (défaut) | "mistral", OU par
+// requête via l'en-tête x-foodnote-ai-provider (prioritaire) grâce au contexte
+// asynchrone ci-dessous — un seul réglage UI pilote alors serveur ET client.
+const { AsyncLocalStorage } = require('async_hooks');
+const foodnoteAiCtx = new AsyncLocalStorage();
+const FOODNOTE_AI_PROVIDERS = {
+  groq: {
+    id: 'groq',
+    chatUrl: 'https://api.groq.com/openai/v1/chat/completions',
+    visionModel: 'qwen/qwen3.6-27b',
+    textModel: 'openai/gpt-oss-20b',
+    keyEnv: ['GROQ_API_KEY', 'GROQ_KEY']
+  },
+  mistral: {
+    id: 'mistral',
+    chatUrl: 'https://api.mistral.ai/v1/chat/completions',
+    visionModel: 'mistral-small-latest',
+    textModel: 'mistral-small-latest',
+    keyEnv: ['MISTRAL_API_KEY', 'MISTRAL_KEY']
+  }
+};
+function foodnoteAiProvider() {
+  // Priorité : contexte de requête (en-tête x-foodnote-ai-provider) > env > défaut.
+  let ctxId = '';
+  try { const s = foodnoteAiCtx.getStore(); if (s && s.providerId) ctxId = s.providerId; } catch (e) { swallow('server:6721', e); }
+  const id = String(ctxId || process.env.FOODNOTE_AI_PROVIDER || 'groq').trim().toLowerCase();
+  return FOODNOTE_AI_PROVIDERS[id] || FOODNOTE_AI_PROVIDERS.groq;
+}
+function foodnoteAiChatUrl() { return foodnoteAiProvider().chatUrl; }
+function foodnoteAiProviderLabel(id) {
+  return String(id || foodnoteAiProvider().id || '').toLowerCase() === 'mistral' ? 'Mistral' : 'Groq';
+}
+function foodnoteAiEnvKey() {
+  const p = foodnoteAiProvider();
+  for (let i = 0; i < p.keyEnv.length; i++) {
+    const v = foodnoteCleanGroqKey(process.env[p.keyEnv[i]] || '');
+    if (v) return v;
+  }
+  return '';
+}
+// Traduit un modèle demandé (souvent un modèle Groq) vers le modèle adapté au
+// provider courant. Pour Groq : renvoie le modèle demandé tel quel (aucun
+// changement de comportement). Pour un autre provider : si le modèle demandé
+// est un modèle Groq/ouvert, on bascule vers le modèle du provider.
+function foodnoteAiModel(requested, kind) {
+  const p = foodnoteAiProvider();
+  const fallback = kind === 'text'
+    ? (process.env.FOODNOTE_TEXT_MODEL || p.textModel)
+    : (process.env.FOODNOTE_VISION_MODEL || p.visionModel);
+  if (p.id === 'groq') return requested || fallback;
+  if (!requested || /llama|meta-llama|groq|mixtral|gemma|qwen/i.test(requested)) return fallback;
+  return requested;
+}
+
+// Nom de la clé de secret SQLite selon le fournisseur (harmonisé Groq/Mistral).
+function foodnoteAiSecretKeyName(providerId) {
+  const id = providerId || foodnoteAiProvider().id;
+  return id === 'mistral' ? 'mistral_api_key' : GROQ_SECRET_KEY;
 }
 
 function foodnoteResolveGroqApiKey(userId) {
   const storageEnabled = foodnoteGroqSqliteSecretStorageEnabled();
+  const provider = foodnoteAiProvider();
+  if (provider.id !== 'groq') {
+    // Provider alternatif (ex. Mistral) : même flux que Groq — clé UI stockée en
+    // SQLite (si activé) prioritaire, sinon variable d'env dédiée (MISTRAL_API_KEY).
+    const stored = foodnoteReadStoredGroqKey(userId, foodnoteAiSecretKeyName(provider.id));
+    if (stored.key) {
+      return {
+        key: stored.key, source: 'sqlite', configured: true,
+        masked: foodnoteMaskSecret(stored.key), storage_enabled: storageEnabled, provider: provider.id
+      };
+    }
+    const altKey = foodnoteAiEnvKey();
+    return {
+      key: altKey,
+      source: altKey ? 'env' : 'none',
+      configured: !!altKey,
+      masked: foodnoteMaskSecret(altKey),
+      storage_enabled: storageEnabled,
+      provider: provider.id
+    };
+  }
   const envKey = foodnoteCleanGroqKey(process.env.GROQ_API_KEY || process.env.GROQ_KEY || '');
   if (envKey) {
     return { key: envKey, source: 'env', configured: true, masked: foodnoteMaskSecret(envKey), storage_enabled: storageEnabled };
@@ -6043,6 +6793,547 @@ function foodnoteResolveGroqApiKey(userId) {
     return { key: stored.key, source: stored.source, configured: true, masked: foodnoteMaskSecret(stored.key), storage_enabled: storageEnabled };
   }
   return { key: '', source: stored.source === 'sqlite_disabled' ? 'sqlite_disabled' : 'none', configured: false, masked: '', storage_enabled: storageEnabled };
+}
+
+function foodnoteJsonNumber(value, fallback = 0) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : fallback;
+  if (value === null || value === undefined) return fallback;
+  if (typeof value === 'object') {
+    const keys = ['value', 'amount', 'total', 'estimated', 'estimate', 'estime', 'estimé', 'qty', 'quantity', 'grams', 'grammes', 'g', 'kcal'];
+    for (const key of keys) {
+      if (Object.prototype.hasOwnProperty.call(value, key)) {
+        const n = foodnoteJsonNumber(value[key], NaN);
+        if (Number.isFinite(n)) return n;
+      }
+    }
+    const firstPrimitive = Object.values(value).find(v => typeof v === 'number' || typeof v === 'string');
+    if (firstPrimitive !== undefined) return foodnoteJsonNumber(firstPrimitive, fallback);
+    return fallback;
+  }
+  const match = String(value)
+    .replace(/\u00a0/g, ' ')
+    .replace(/,/g, '.')
+    .replace(/≈|~|environ|env\.?/gi, ' ')
+    .match(/[-+]?\d+(?:\.\d+)?/);
+  if (!match) return fallback;
+  const n = Number(match[0]);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function foodnoteJsonText(value, fallback = '') {
+  const txt = String(value ?? '').trim();
+  return txt || fallback;
+}
+
+function foodnoteExtractJsonBlock(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return '';
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : raw;
+  const firstObj = candidate.indexOf('{');
+  const firstArr = candidate.indexOf('[');
+  const first = firstObj < 0 ? firstArr : firstArr < 0 ? firstObj : Math.min(firstObj, firstArr);
+  if (first < 0) return candidate;
+  const lastObj = candidate.lastIndexOf('}');
+  const lastArr = candidate.lastIndexOf(']');
+  const last = Math.max(lastObj, lastArr);
+  return last > first ? candidate.slice(first, last + 1) : candidate;
+}
+
+function foodnoteNormalizeVisionMealItemType(value) {
+  const raw = foodnoteJsonText(value, '').toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\s-]+/g, '_');
+  if (['aliment_simple', 'simple', 'ingredient_simple', 'aliment'].includes(raw)) return 'aliment_simple';
+  if (['plat_compose', 'composed_dish', 'plat', 'recette', 'dish'].includes(raw)) return 'plat_compose';
+  if (['sauce_extra', 'sauce', 'extra', 'condiment', 'huile'].includes(raw)) return 'sauce_extra';
+  if (['boisson', 'drink', 'liquide'].includes(raw)) return 'boisson';
+  if (['incertain', 'uncertain', 'a_verifier', 'unknown'].includes(raw)) return 'incertain';
+  return 'aliment_simple';
+}
+
+function foodnoteJsonBoolean(value, fallback = false) {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return value !== 0;
+  const raw = foodnoteJsonText(value, '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (['true', 'vrai', 'yes', 'oui', '1'].includes(raw)) return true;
+  if (['false', 'faux', 'no', 'non', '0'].includes(raw)) return false;
+  return fallback;
+}
+
+function foodnoteNormalizeVisionMealSuggestions(parsed) {
+  const list = Array.isArray(parsed)
+    ? parsed
+    : Array.isArray(parsed?.suggestions)
+      ? parsed.suggestions
+      : Array.isArray(parsed?.items)
+        ? parsed.items
+        : Array.isArray(parsed?.aliments)
+          ? parsed.aliments
+          : [];
+
+  const normKey = key => String(key || '')
+    .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+
+  const pickValue = (obj, keys) => {
+    if (!obj || typeof obj !== 'object') return undefined;
+    for (const key of keys) {
+      if (obj[key] !== undefined && obj[key] !== null && obj[key] !== '') return obj[key];
+    }
+    const entries = Object.keys(obj).map(k => [k, normKey(k)]);
+    for (const wanted of keys.map(normKey)) {
+      const found = entries.find(([, nk]) => nk === wanted || nk.includes(wanted) || wanted.includes(nk));
+      if (found && obj[found[0]] !== undefined && obj[found[0]] !== null && obj[found[0]] !== '') return obj[found[0]];
+    }
+    return undefined;
+  };
+
+  const pickNumber = (item, nutrition, itemKeys, nutritionKeys = itemKeys, fallback = 0) => {
+    const direct = pickValue(item, itemKeys);
+    if (direct !== undefined) return foodnoteJsonNumber(direct, fallback);
+    const nested = pickValue(nutrition, nutritionKeys);
+    if (nested !== undefined) return foodnoteJsonNumber(nested, fallback);
+    return fallback;
+  };
+
+  const keys = {
+    qty: ['qty', 'quantity_g', 'quantite', 'quantité', 'poids', 'grammes', 'grams', 'g', 'portion_g'],
+    kcal100: ['kcal100', 'kcal_100g', 'kcalPer100', 'calories100', 'calories_100g', 'caloriesPer100', 'energy_kcal_100g', 'energie_100g', 'énergie_100g', 'kcal_per_100g', 'calories_per_100g'],
+    prot100: ['prot100', 'prot_100g', 'protPer100', 'proteins100', 'protein100', 'proteines100', 'protéines100', 'proteins_100g', 'protein_100g', 'proteines_100g', 'protéines_100g', 'protein_per_100g', 'proteins_per_100g'],
+    gluc100: ['gluc100', 'gluc_100g', 'glucPer100', 'carbs100', 'carbohydrates100', 'glucides100', 'carbohydrates_100g', 'carbs_100g', 'glucides_100g', 'carbs_per_100g', 'carbohydrates_per_100g'],
+    lip100: ['lip100', 'lip_100g', 'lipPer100', 'fat100', 'lipides100', 'graisses100', 'fat_100g', 'lipides_100g', 'graisses_100g', 'matières_grasses_100g', 'matieres_grasses_100g', 'fat_per_100g'],
+    kcal: ['kcal', 'calories', 'calorie', 'calories_kcal', 'energy_kcal', 'energie', 'énergie', 'energie_kcal', 'kcal_total', 'total_kcal', 'calories_total', 'total_calories'],
+    prot: ['prot', 'proteines', 'protéines', 'proteins', 'protein', 'protein_g', 'proteins_g', 'proteines_g', 'protéines_g', 'prot_g', 'protein_total', 'total_prot', 'total_protein'],
+    gluc: ['gluc', 'glucides', 'carbohydrates', 'carbs', 'hydrates', 'carbs_g', 'glucides_g', 'gluc_g', 'carbohydrates_g', 'glucides_total', 'total_gluc', 'total_carbs', 'total_carbohydrates'],
+    lip: ['lip', 'lipides', 'fat', 'graisses', 'matières grasses', 'matieres grasses', 'fat_g', 'lipides_g', 'lip_g', 'fat_total', 'total_lip', 'total_fat']
+  };
+
+  return list.map(item => {
+    const nom = foodnoteJsonText(item?.nom || item?.name || item?.aliment || item?.food || item?.ingredient || item?.plat, '');
+    if (!nom) return null;
+    const itemType = foodnoteNormalizeVisionMealItemType(item?.item_type || item?.type || item?.food_type || item?.categorie || item?.category);
+    const nutrition = item?.nutrition || item?.nutriments || item?.macros || item?.macro || item?.nutrition_estimee || item?.nutrition_estimee_par_portion || item?.nutrition_per_serving || item?.per_serving || {};
+    const qty = Math.max(1, Math.round(pickNumber(item, nutrition, keys.qty, keys.qty, 100)));
+    const kcal100 = pickNumber(item, nutrition, keys.kcal100);
+    const prot100 = pickNumber(item, nutrition, keys.prot100);
+    const gluc100 = pickNumber(item, nutrition, keys.gluc100);
+    const lip100 = pickNumber(item, nutrition, keys.lip100);
+    let kcal = Math.max(0, Math.round(pickNumber(item, nutrition, keys.kcal)));
+    let prot = Math.max(0, Math.round(pickNumber(item, nutrition, keys.prot) * 10) / 10);
+    let gluc = Math.max(0, Math.round(pickNumber(item, nutrition, keys.gluc) * 10) / 10);
+    let lip = Math.max(0, Math.round(pickNumber(item, nutrition, keys.lip) * 10) / 10);
+    if (!kcal && kcal100 > 0) kcal = Math.round(kcal100 * qty / 100);
+    if (!prot && prot100 > 0) prot = Math.round((prot100 * qty / 100) * 10) / 10;
+    if (!gluc && gluc100 > 0) gluc = Math.round((gluc100 * qty / 100) * 10) / 10;
+    if (!lip && lip100 > 0) lip = Math.round((lip100 * qty / 100) * 10) / 10;
+    const notes = foodnoteJsonText(item?.notes || item?.note || item?.commentaire || item?.reason, itemType === 'plat_compose' ? 'Plat composé : détail des ingrédients non estimé depuis la photo.' : '');
+    return {
+      idx: Number.isFinite(Number(item?.idx)) ? Number(item.idx) : null,
+      nom,
+      item_type: itemType,
+      decomposition_recommended: foodnoteJsonBoolean(item?.decomposition_recommended ?? item?.decomposition ?? item?.decomposer, false),
+      save_to_base: item?.save_to_base === undefined ? itemType !== 'incertain' : foodnoteJsonBoolean(item.save_to_base, itemType !== 'incertain'),
+      qty,
+      kcal,
+      prot,
+      gluc,
+      lip,
+      kcal100: kcal100 > 0 ? Math.round(kcal100) : (qty > 0 && kcal > 0 ? Math.round(kcal * 100 / qty) : 0),
+      prot100: prot100 > 0 ? Math.round(prot100 * 10) / 10 : (qty > 0 && prot > 0 ? Math.round(prot * 1000 / qty) / 10 : 0),
+      gluc100: gluc100 > 0 ? Math.round(gluc100 * 10) / 10 : (qty > 0 && gluc > 0 ? Math.round(gluc * 1000 / qty) / 10 : 0),
+      lip100: lip100 > 0 ? Math.round(lip100 * 10) / 10 : (qty > 0 && lip > 0 ? Math.round(lip * 1000 / qty) / 10 : 0),
+      confidence_food: foodnoteJsonText(item?.confidence_food || item?.confiance_aliment || item?.confiance || item?.food_confidence, ''),
+      confidence_quantity: foodnoteJsonText(item?.confidence_quantity || item?.confiance_quantite || item?.['confiance_quantité'] || item?.quantity_confidence, ''),
+      notes,
+      nutrition_source: foodnoteJsonText(item?.nutrition_source || item?.source_nutrition, ''),
+      source: foodnoteAiProviderLabel() + ' Vision'
+    };
+  }).filter(Boolean);
+}
+
+
+function foodnoteNormalizeGroqUsage(usage) {
+  if (!usage || typeof usage !== 'object') return null;
+  const num = value => {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const prompt = num(usage.prompt_tokens ?? usage.input_tokens ?? usage.promptTokens ?? usage.inputTokens);
+  const completion = num(usage.completion_tokens ?? usage.output_tokens ?? usage.completionTokens ?? usage.outputTokens);
+  const total = num(usage.total_tokens ?? usage.totalTokens ?? (prompt + completion));
+  const normalized = {
+    prompt_tokens: Math.round(prompt),
+    completion_tokens: Math.round(completion),
+    total_tokens: Math.round(total || prompt + completion)
+  };
+  // Groq ajoute parfois des durées dans usage ; on les conserve pour diagnostic sans les afficher comme coût.
+  ['queue_time', 'prompt_time', 'completion_time', 'total_time'].forEach(key => {
+    if (usage[key] !== undefined) normalized[key] = num(usage[key]);
+  });
+  return normalized.total_tokens > 0 || normalized.prompt_tokens > 0 || normalized.completion_tokens > 0 ? normalized : null;
+}
+
+
+function foodnoteMergeGroqUsage(...items) {
+  const out = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
+  for (const item of items) {
+    const usage = foodnoteNormalizeGroqUsage(item);
+    if (!usage) continue;
+    out.prompt_tokens += Number(usage.prompt_tokens || 0);
+    out.completion_tokens += Number(usage.completion_tokens || 0);
+    out.total_tokens += Number(usage.total_tokens || 0);
+  }
+  return out.total_tokens > 0 || out.prompt_tokens > 0 || out.completion_tokens > 0 ? out : null;
+}
+
+function foodnoteVisionHasNutritionTotals(item) {
+  if (!item || typeof item !== 'object') return false;
+  const kcal = Number(item.kcal ?? item.calories ?? item.energy_kcal ?? 0);
+  const prot = Number(item.prot ?? item.proteines ?? item.protéines ?? item.protein ?? item.proteins ?? 0);
+  const gluc = Number(item.gluc ?? item.glucides ?? item.carbs ?? item.carbohydrates ?? 0);
+  const lip = Number(item.lip ?? item.lipides ?? item.fat ?? item.graisses ?? 0);
+  if (!Number.isFinite(kcal) || !Number.isFinite(prot) || !Number.isFinite(gluc) || !Number.isFinite(lip)) return false;
+  // Une ligne photo plat n'est exploitable que si les calories existent vraiment.
+  // Les macros peuvent légitimement contenir des zéros (ex. poulet = glucides 0),
+  // mais au moins une macro doit être positive pour éviter une carte nutrition vide.
+  return kcal > 0 && (prot > 0 || gluc > 0 || lip > 0);
+}
+
+function foodnoteGroqRateLimitHeaders(headers) {
+  if (!headers || typeof headers.get !== 'function') return null;
+  const pick = name => headers.get(name) || headers.get(name.toLowerCase()) || headers.get(name.toUpperCase()) || '';
+  const raw = {
+    limit_requests: pick('x-ratelimit-limit-requests'),
+    remaining_requests: pick('x-ratelimit-remaining-requests'),
+    reset_requests: pick('x-ratelimit-reset-requests'),
+    limit_tokens: pick('x-ratelimit-limit-tokens'),
+    remaining_tokens: pick('x-ratelimit-remaining-tokens'),
+    reset_tokens: pick('x-ratelimit-reset-tokens'),
+    retry_after: pick('retry-after')
+  };
+  return Object.values(raw).some(Boolean) ? raw : null;
+}
+
+
+const FOODNOTE_GROQ_LIMITS_UPDATED_AT = '2026-07-21';
+const FOODNOTE_GROQ_LIMITS = {
+  // meta-llama/llama-4-scout-17b-16e-instruct déprécié par Groq le 17/06/2026 ;
+  // remplacé par qwen/qwen3.6-27b (seul modèle de la migration recommandée par
+  // Groq qui gère encore les images — openai/gpt-oss-120b est texte seul).
+  'qwen/qwen3.6-27b': {
+    label: 'Qwen 3.6 27B Vision', plan: 'Free plan', rpm: 30, rpd: 1000, tpm: 8000, tpd: 200000,
+    input_price_per_million: 0.60, output_price_per_million: 3.00
+  },
+  // llama-3.3-70b-versatile et llama-3.1-8b-instant dépréciés par Groq le
+  // 17/06/2026, arrêt prévu le 16/08/2026 — migrés par anticipation vers les
+  // remplacements recommandés par Groq (openai/gpt-oss-120b et 20b).
+  'openai/gpt-oss-120b': {
+    label: 'GPT-OSS 120B texte', plan: 'Free plan', rpm: 30, rpd: 1000, tpm: 8000, tpd: 200000,
+    input_price_per_million: 0.15, output_price_per_million: 0.60
+  },
+  'openai/gpt-oss-20b': {
+    label: 'GPT-OSS 20B instant', plan: 'Free plan', rpm: 30, rpd: 1000, tpm: 8000, tpd: 200000,
+    input_price_per_million: 0.075, output_price_per_million: 0.30
+  }
+};
+
+function foodnoteNormalizeGroqModelId(model) {
+  const raw = String(model || '').trim();
+  if (!raw) return 'unknown';
+  const exact = Object.keys(FOODNOTE_GROQ_LIMITS).find(k => k === raw);
+  if (exact) return exact;
+  const lower = raw.toLowerCase();
+  return Object.keys(FOODNOTE_GROQ_LIMITS).find(k => lower.includes(k.toLowerCase()) || k.toLowerCase().includes(lower)) || raw;
+}
+
+function foodnoteGroqLimitForModel(model) {
+  const id = foodnoteNormalizeGroqModelId(model);
+  return FOODNOTE_GROQ_LIMITS[id] ? { model: id, ...FOODNOTE_GROQ_LIMITS[id] } : null;
+}
+
+function foodnoteGroqDayKey(date = new Date()) {
+  const tz = process.env.FOODNOTE_USAGE_TIMEZONE || process.env.TZ || 'Europe/Paris';
+  try {
+    return new Intl.DateTimeFormat('fr-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+  } catch (_) {
+    return date.toISOString().slice(0, 10);
+  }
+}
+
+function foodnoteGroqUsageRemaining(used, limit) {
+  if (!Number.isFinite(Number(limit)) || Number(limit) <= 0) return null;
+  return Math.max(0, Math.round(Number(limit) - Number(used || 0)));
+}
+
+function foodnoteGroqUsageSummary(userId, options = {}) {
+  const day = String(options.day || foodnoteGroqDayKey()).slice(0, 10);
+  const rows = db.prepare(`
+    SELECT model,
+           COUNT(*) AS calls,
+           COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,
+           COALESCE(SUM(completion_tokens),0) AS completion_tokens,
+           COALESCE(SUM(total_tokens),0) AS total_tokens,
+           MAX(created_at) AS last_at
+    FROM groq_usage_events
+    WHERE user_id=? AND day_key=?
+    GROUP BY model
+    ORDER BY total_tokens DESC, calls DESC
+  `).all(userId, day);
+  const total = rows.reduce((acc, r) => {
+    acc.calls += Number(r.calls || 0);
+    acc.prompt_tokens += Number(r.prompt_tokens || 0);
+    acc.completion_tokens += Number(r.completion_tokens || 0);
+    acc.total_tokens += Number(r.total_tokens || 0);
+    return acc;
+  }, { calls:0, prompt_tokens:0, completion_tokens:0, total_tokens:0 });
+  const models = rows.map(r => {
+    const id = foodnoteNormalizeGroqModelId(r.model);
+    const limits = foodnoteGroqLimitForModel(id);
+    const calls = Number(r.calls || 0);
+    const tokens = Number(r.total_tokens || 0);
+    return {
+      model: r.model,
+      normalized_model: id,
+      label: limits?.label || r.model,
+      calls,
+      prompt_tokens: Number(r.prompt_tokens || 0),
+      completion_tokens: Number(r.completion_tokens || 0),
+      total_tokens: tokens,
+      limit_tokens_day: limits?.tpd || null,
+      remaining_tokens_day: foodnoteGroqUsageRemaining(tokens, limits?.tpd),
+      limit_calls_day: limits?.rpd || null,
+      remaining_calls_day: foodnoteGroqUsageRemaining(calls, limits?.rpd),
+      limit_tokens_minute: limits?.tpm || null,
+      limit_calls_minute: limits?.rpm || null,
+      plan: limits?.plan || '',
+      last_at: r.last_at || null
+    };
+  });
+  return {
+    ok: true,
+    day,
+    timezone: process.env.FOODNOTE_USAGE_TIMEZONE || process.env.TZ || 'Europe/Paris',
+    limits_updated_at: FOODNOTE_GROQ_LIMITS_UPDATED_AT,
+    total,
+    models,
+    hardcoded_limits: FOODNOTE_GROQ_LIMITS
+  };
+}
+
+function foodnoteRecordGroqUsage(userId, meta = {}) {
+  const usage = foodnoteNormalizeGroqUsage(meta.usage);
+  if (!usage) return foodnoteGroqUsageSummary(userId);
+  const model = String(meta.model || 'unknown').slice(0, 160);
+  const feature = String(meta.feature || 'IA').slice(0, 80);
+  const day = foodnoteGroqDayKey();
+  db.prepare(`
+    INSERT INTO groq_usage_events (user_id, day_key, feature, model, prompt_tokens, completion_tokens, total_tokens, image_bytes, rate_limit_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    userId,
+    day,
+    feature,
+    model,
+    Number(usage.prompt_tokens || 0),
+    Number(usage.completion_tokens || 0),
+    Number(usage.total_tokens || 0),
+    Math.max(0, Math.round(Number(meta.image_bytes || 0) || 0)),
+    meta.rate_limits ? JSON.stringify(meta.rate_limits).slice(0, 4000) : null
+  );
+  return foodnoteGroqUsageSummary(userId, { day });
+}
+
+function foodnoteResetGroqUsage(userId, options = {}) {
+  const scope = String(options.scope || 'today');
+  if (scope === 'all') {
+    db.prepare('DELETE FROM groq_usage_events WHERE user_id=?').run(userId);
+  } else {
+    db.prepare('DELETE FROM groq_usage_events WHERE user_id=? AND day_key=?').run(userId, foodnoteGroqDayKey());
+  }
+  return foodnoteGroqUsageSummary(userId);
+}
+
+app.get('/api/groq/usage', requireUser, (req, res) => {
+  try { res.json(foodnoteGroqUsageSummary(req.foodnoteUserId)); }
+  catch (e) { res.status(500).json({ ok:false, error:e.message }); }
+});
+
+app.delete('/api/groq/usage', requireUser, (req, res) => {
+  try { res.json(foodnoteResetGroqUsage(req.foodnoteUserId, { scope: req.query.scope || req.body?.scope || 'today' })); }
+  catch (e) { res.status(500).json({ ok:false, error:e.message }); }
+});
+
+function foodnoteVisionExtractPer100(item, nutrition, keys) {
+  return foodnoteJsonNumber(
+    item?.[keys[0]] ?? item?.[keys[1]] ?? item?.[keys[2]] ?? item?.[keys[3]] ??
+    nutrition?.[keys[0]] ?? nutrition?.[keys[1]] ?? nutrition?.[keys[2]] ?? nutrition?.[keys[3]],
+    0
+  );
+}
+
+function foodnoteVisionSearchTerms(name) {
+  const raw = String(name || '').trim();
+  const normalized = raw
+    .replace(/\b(grillee?|grillé|cuit[e]?|cuits|cuite|nature|maison|restaurant|portion|assiette|petit|grand|moyen)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return Array.from(new Set([raw, normalized].filter(v => v && v.length >= 2))).slice(0, 3);
+}
+
+function foodnoteVisionNutritionFromUserFoods(userId, name) {
+  const terms = foodnoteVisionSearchTerms(name);
+  for (const term of terms) {
+    const exact = db.prepare(`
+      SELECT name AS nom, kcal100, prot100, gluc100, lip100, source
+      FROM foods
+      WHERE user_id=? AND LOWER(TRIM(name))=LOWER(TRIM(?))
+      ORDER BY favorite DESC, updated_at DESC
+      LIMIT 1
+    `).get(userId, term);
+    if (exact && Number(exact.kcal100 || 0) > 0) return { ...exact, nutrition_source: 'base_personnelle' };
+  }
+  for (const term of terms) {
+    const like = '%' + term + '%';
+    const row = db.prepare(`
+      SELECT name AS nom, kcal100, prot100, gluc100, lip100, source
+      FROM foods
+      WHERE user_id=? AND name LIKE ?
+      ORDER BY CASE WHEN LOWER(name) LIKE LOWER(?) THEN 0 ELSE 1 END, favorite DESC, LENGTH(name) ASC
+      LIMIT 1
+    `).get(userId, like, term + '%');
+    if (row && Number(row.kcal100 || 0) > 0) return { ...row, nutrition_source: 'base_personnelle' };
+  }
+  return null;
+}
+
+async function foodnoteVisionNutritionReference(userId, name) {
+  const userFood = foodnoteVisionNutritionFromUserFoods(userId, name);
+  if (userFood) return userFood;
+  for (const term of foodnoteVisionSearchTerms(name)) {
+    try {
+      const rows = await searchCiqualSqlite(term);
+      const valid = Array.isArray(rows) ? rows.find(r => Number(r.kcal100 || 0) > 0) : null;
+      if (valid) return { ...valid, nutrition_source: 'ciqual' };
+    } catch (_) { swallow('server:7213', _); }
+  }
+  for (const term of foodnoteVisionSearchTerms(name)) {
+    try {
+      const off = foodnoteOffSearchSqlite(term);
+      const list = (off && off.products) || [];
+      const valid = list.find(r => Number(r.kcal100 || 0) > 0);
+      if (valid) return { ...valid, nutrition_source: 'openfoodfacts' };
+    } catch (_) { swallow('server:7221', _); }
+  }
+  return null;
+}
+
+async function foodnoteEnrichVisionMealSuggestions(userId, suggestions) {
+  const out = [];
+  for (const item of (Array.isArray(suggestions) ? suggestions : [])) {
+    const row = { ...item };
+    const qty = Math.max(1, Number(row.qty || 100) || 100);
+    const typeStr = String(row.item_type || '').toLowerCase();
+    const isComposed = typeStr.includes('compose') || typeStr.includes('composé') || typeStr.includes('plat');
+    const hasNutrition = Number(row.kcal || 0) > 0 || Number(row.prot || 0) > 0 || Number(row.gluc || 0) > 0 || Number(row.lip || 0) > 0;
+    // Priorité base perso > CIQUAL > OFF. Les plats composés (lasagnes, couscous…)
+    // n'ont pas d'entrée fiable en base : on garde l'estimation Groq pour eux.
+    const ref = isComposed ? null : await foodnoteVisionNutritionReference(userId, row.nom || row.name || '');
+    if (ref && Number(ref.kcal100 || 0) > 0) {
+      row.kcal100 = Math.round(Number(ref.kcal100 || 0) || 0);
+      row.prot100 = Math.round((Number(ref.prot100 || 0) || 0) * 10) / 10;
+      row.gluc100 = Math.round((Number(ref.gluc100 || 0) || 0) * 10) / 10;
+      row.lip100 = Math.round((Number(ref.lip100 || 0) || 0) * 10) / 10;
+      row.kcal = Math.round(row.kcal100 * qty / 100);
+      row.prot = Math.round((row.prot100 * qty / 100) * 10) / 10;
+      row.gluc = Math.round((row.gluc100 * qty / 100) * 10) / 10;
+      row.lip = Math.round((row.lip100 * qty / 100) * 10) / 10;
+      row.nutrition_source = ref.nutrition_source || 'reference';
+      row.ref_nom = ref.nom || ref.name || '';
+      const label = row.nutrition_source === 'ciqual' ? 'CIQUAL' : row.nutrition_source === 'openfoodfacts' ? 'OpenFoodFacts' : 'base perso';
+      row.notes = [row.notes, 'Nutrition ' + label].filter(Boolean).join(' · ');
+    } else {
+      row.nutrition_source = row.nutrition_source || (foodnoteAiProvider().id + '_vision');
+    }
+    out.push(row);
+  }
+  return out;
+}
+
+function foodnoteVisionSuggestionHasNutrition(item) {
+  if (!item || typeof item !== 'object') return false;
+  return ['kcal', 'calories', 'energy_kcal', 'energie', 'énergie', 'prot', 'proteines', 'protéines', 'proteins', 'gluc', 'glucides', 'carbohydrates', 'carbs', 'lip', 'lipides', 'fat', 'graisses']
+    .some(key => item[key] !== undefined && item[key] !== null && String(item[key]).trim() !== '');
+}
+
+function foodnoteVisionSuggestionsMissingNutrition(suggestions) {
+  return (Array.isArray(suggestions) ? suggestions : []).filter(item => !foodnoteVisionHasNutritionTotals(item));
+}
+
+function foodnoteCanonicalVisionSuggestionForClient(item) {
+  const qty = Math.max(1, Math.round(Number(item?.qty ?? item?.defaut ?? 100) || 100));
+  const kcal = Math.round(Number(item?.kcal ?? 0) || 0);
+  const prot = Math.round((Number(item?.prot ?? 0) || 0) * 10) / 10;
+  const gluc = Math.round((Number(item?.gluc ?? 0) || 0) * 10) / 10;
+  const lip = Math.round((Number(item?.lip ?? 0) || 0) * 10) / 10;
+  const kcal100 = Number(item?.kcal100 || 0) > 0 ? Math.round(Number(item.kcal100)) : Math.round(kcal * 100 / qty);
+  const prot100 = Number(item?.prot100 || 0) > 0 ? Math.round(Number(item.prot100) * 10) / 10 : Math.round(prot * 1000 / qty) / 10;
+  const gluc100 = Number(item?.gluc100 || 0) > 0 ? Math.round(Number(item.gluc100) * 10) / 10 : Math.round(gluc * 1000 / qty) / 10;
+  const lip100 = Number(item?.lip100 || 0) > 0 ? Math.round(Number(item.lip100) * 10) / 10 : Math.round(lip * 1000 / qty) / 10;
+  return {
+    ...item,
+    nom: String(item?.nom || item?.name || 'Aliment IA').trim(),
+    name: String(item?.nom || item?.name || 'Aliment IA').trim(),
+    qty,
+    defaut: qty,
+    unite: 'g',
+    kcal,
+    calories: kcal,
+    energy_kcal: kcal,
+    prot,
+    proteines: prot,
+    protéines: prot,
+    protein: prot,
+    proteins: prot,
+    gluc,
+    glucides: gluc,
+    carbs: gluc,
+    carbohydrates: gluc,
+    lip,
+    lipides: lip,
+    fat: lip,
+    kcal100,
+    kcal_100g: kcal100,
+    prot100,
+    prot_100g: prot100,
+    gluc100,
+    gluc_100g: gluc100,
+    lip100,
+    lip_100g: lip100,
+    nutrition: { kcal, prot, gluc, lip, kcal100, prot100, gluc100, lip100 },
+    macros: { kcal, prot, gluc, lip }
+  };
+}
+
+function foodnoteValidateVisionImageDataUrl(value) {
+  const image = String(value || '').trim();
+  const match = image.match(/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\r\n]+)$/i);
+  if (!match) {
+    const err = new Error('Image invalide : attendu data:image/...;base64.');
+    err.statusCode = 400;
+    throw err;
+  }
+  const normalized = 'data:image/' + (match[1].toLowerCase() === 'jpg' ? 'jpeg' : match[1].toLowerCase()) + ';base64,' + match[2].replace(/\s+/g, '');
+  const bytes = Buffer.byteLength(match[2].replace(/\s+/g, ''), 'base64');
+  const limit = 4 * 1024 * 1024;
+  if (bytes > limit) {
+    const err = new Error('Image trop volumineuse après compression (' + Math.round(bytes / 1024) + ' Ko). Limite : 4096 Ko.');
+    err.statusCode = 413;
+    throw err;
+  }
+  return { image: normalized, bytes };
 }
 
 function foodnoteGroqPublicStatus(userId) {
@@ -6079,27 +7370,695 @@ app.post('/api/groq/key', requireUser, (req, res) => {
     if (!foodnoteGroqSqliteSecretStorageEnabled()) {
       return res.status(403).json({
         ok:false,
-        error:'Stockage SQLite des clés IA désactivé. Configure GROQ_API_KEY dans Docker ou active FOODNOTE_ALLOW_UI_SECRET_STORAGE=1.',
+        error:'Stockage SQLite des clés IA désactivé. Configure la clé dans Docker ou active FOODNOTE_ALLOW_UI_SECRET_STORAGE=1.',
         storage_enabled:false,
         enable_flag:'FOODNOTE_ALLOW_UI_SECRET_STORAGE=1'
       });
     }
+    const provider = foodnoteAiProvider();
     const key = foodnoteCleanGroqKey(req.body?.key || req.body?.value || '');
-    if (!key) return res.status(400).json({ ok:false, error:'Clé Groq vide.' });
-    if (!/^gsk_[A-Za-z0-9_-]{10,}/.test(key)) {
-      return res.status(400).json({ ok:false, error:'Format de clé Groq invalide ou incomplet.' });
+    if (!key) return res.status(400).json({ ok:false, error:'Clé IA vide.' });
+    // Validation de format par fournisseur : Groq = gsk_… ; Mistral = pas de préfixe fixe.
+    if (provider.id === 'groq') {
+      if (!/^gsk_[A-Za-z0-9_-]{10,}/.test(key)) {
+        return res.status(400).json({ ok:false, error:'Format de clé Groq invalide ou incomplet.' });
+      }
+    } else if (key.length < 16) {
+      return res.status(400).json({ ok:false, error:'Clé ' + provider.id + ' trop courte ou incomplète.' });
     }
-    foodnoteWriteStoredGroqKey(req.foodnoteUserId, key);
+    foodnoteWriteStoredGroqKey(req.foodnoteUserId, key, foodnoteAiSecretKeyName(provider.id));
     res.json(foodnoteGroqPublicStatus(req.foodnoteUserId));
   } catch (e) { res.status(e.statusCode || 500).json({ ok:false, error:e.message }); }
 });
 
 app.delete('/api/groq/key', requireUser, (req, res) => {
   try {
-    db.prepare('DELETE FROM secrets WHERE user_id=? AND key=?').run(req.foodnoteUserId, GROQ_SECRET_KEY);
-    db.prepare('DELETE FROM settings WHERE user_id=? AND key=?').run(req.foodnoteUserId, GROQ_SECRET_KEY);
+    const secretKey = foodnoteAiSecretKeyName();
+    db.prepare('DELETE FROM secrets WHERE user_id=? AND key=?').run(req.foodnoteUserId, secretKey);
+    db.prepare('DELETE FROM settings WHERE user_id=? AND key=?').run(req.foodnoteUserId, secretKey);
     res.json(foodnoteGroqPublicStatus(req.foodnoteUserId));
   } catch (e) { res.status(500).json({ ok:false, error:e.message }); }
+});
+
+
+function foodnoteVisionMealNutritionBatchPrompt(suggestions) {
+  const safeItems = (Array.isArray(suggestions) ? suggestions : []).map((item, idx) => ({
+    idx,
+    nom: String(item?.nom || item?.name || 'Aliment').slice(0, 90),
+    item_type: String(item?.item_type || 'aliment_simple').slice(0, 30),
+    qty: Math.max(1, Math.round(Number(item?.qty || 100) || 100)),
+    notes: String(item?.notes || '').slice(0, 160)
+  }));
+  return `Tu es un assistant nutrition pour FoodNote.
+
+On a déjà identifié ces éléments depuis une photo. Il manque des calories/macros exploitables. Ta tâche n'est PAS de reconnaître l'image : tu dois seulement estimer les valeurs nutritionnelles réalistes pour chaque ligne déjà détectée.
+
+Règles impératives :
+- retourne EXACTEMENT une suggestion par élément reçu, dans le même ordre ;
+- conserve idx, nom, item_type et qty ;
+- kcal/prot/gluc/lip sont les valeurs TOTALES pour qty grammes consommés, pas pour 100 g ;
+- ajoute aussi kcal100/prot100/gluc100/lip100 ;
+- utilise des nombres, jamais null, inconnu, N/A ou chaîne vide ;
+- si l'élément est un plat composé (taboulé, lasagnes, couscous, paella, salade composée, pizza, burger, pâtes bolognaise), estime le plat complet sans le décomposer ;
+- si tu es incertain, donne une estimation prudente et mets l'incertitude dans notes ;
+- ne renvoie aucune phrase hors JSON.
+
+Format exact :
+{"suggestions":[{"idx":0,"nom":"Riz cuit","item_type":"aliment_simple","qty":180,"kcal":234,"prot":4.9,"gluc":50.4,"lip":0.5,"kcal100":130,"prot100":2.7,"gluc100":28,"lip100":0.3,"notes":"estimation nutrition batch"}]}
+
+Éléments à estimer :
+${JSON.stringify(safeItems, null, 2)}`;
+}
+
+async function foodnoteCompleteVisionNutritionWithGroq({ apiKey, model, suggestions, force = false }) {
+  const list = Array.isArray(suggestions) ? suggestions : [];
+  if (!list.length) return { suggestions: list, usage: null, rate_limits: null, completed: false };
+  if (!force && list.every(foodnoteVisionHasNutritionTotals)) return { suggestions: list, usage: null, rate_limits: null, completed: false };
+
+  const payload = {
+    model: foodnoteAiModel(model, 'vision'),
+    temperature: 0.02,
+    max_tokens: 1800,
+    response_format: { type: 'json_object' },
+    // reasoning_format:'hidden' ne fait que MASQUER le raisonnement de Qwen 3.6 27B —
+    // le modèle continue de "penser" et consomme quand même le budget max_tokens,
+    // ce qui peut tronquer le JSON. reasoning_effort:'none' désactive vraiment la
+    // réflexion à la source (spécifique à la famille Qwen3 ; à ne pas envoyer à Mistral).
+    ...(foodnoteAiProvider().id === 'groq' ? { reasoning_format: 'hidden', reasoning_effort: 'none' } : {}),
+    messages: [{ role: 'user', content: foodnoteVisionMealNutritionBatchPrompt(list) }]
+  };
+
+  const response = await fetch(foodnoteAiChatUrl(), {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(payload)
+  });
+  const rate_limits = foodnoteGroqRateLimitHeaders(response.headers);
+  const txt = await response.text();
+  let data;
+  try { data = JSON.parse(txt); } catch (_) { data = { raw: txt }; }
+  if (!response.ok) {
+    return { suggestions: list, usage: foodnoteNormalizeGroqUsage(data?.usage), rate_limits, completed: false, error: data?.error?.message || data?.error || txt || 'Batch nutrition Groq indisponible' };
+  }
+
+  const usage = foodnoteNormalizeGroqUsage(data?.usage);
+  const content = String(data?.choices?.[0]?.message?.content || '').trim();
+  let parsed;
+  try { parsed = JSON.parse(foodnoteExtractJsonBlock(content)); }
+  catch (_) { return { suggestions: list, usage, rate_limits, completed: false, raw: content.slice(0, 1200) }; }
+
+  const batch = foodnoteNormalizeVisionMealSuggestions(parsed);
+  if (!batch.length) return { suggestions: list, usage, rate_limits, completed: false, raw: content.slice(0, 1200) };
+
+  const byName = new Map(batch.map(item => [foodNameKeyForDb(item.nom || item.name || ''), item]));
+  const byIdx = new Map();
+  batch.forEach((item, order) => {
+    const rawIdx = Number(item.idx);
+    byIdx.set(Number.isFinite(rawIdx) && rawIdx >= 0 ? rawIdx : order, item);
+  });
+
+  const merged = list.map((item, idx) => {
+    const candidate = byIdx.get(idx) || batch[idx] || byName.get(foodNameKeyForDb(item.nom || item.name || ''));
+    if (!candidate || !foodnoteVisionHasNutritionTotals(candidate)) return item;
+
+    const qty = Math.max(1, Number(item.qty || item.defaut || candidate.qty || 100) || 100);
+    const candidateQty = Math.max(1, Number(candidate.qty || candidate.defaut || qty) || qty);
+    const scale = candidateQty > 0 ? qty / candidateQty : 1;
+    const out = { ...item };
+    out.qty = qty;
+    out.defaut = qty;
+    out.kcal = Math.round(Number(candidate.kcal || 0) * scale);
+    out.prot = Math.round(Number(candidate.prot || 0) * scale * 10) / 10;
+    out.gluc = Math.round(Number(candidate.gluc || 0) * scale * 10) / 10;
+    out.lip = Math.round(Number(candidate.lip || 0) * scale * 10) / 10;
+    out.kcal100 = Math.round(Number(candidate.kcal100 || (out.kcal * 100 / qty) || 0));
+    out.prot100 = Math.round(Number(candidate.prot100 || (out.prot * 100 / qty) || 0) * 10) / 10;
+    out.gluc100 = Math.round(Number(candidate.gluc100 || (out.gluc * 100 / qty) || 0) * 10) / 10;
+    out.lip100 = Math.round(Number(candidate.lip100 || (out.lip * 100 / qty) || 0) * 10) / 10;
+    out.nutrition_source = foodnoteAiProvider().id + '_batch_obligatoire';
+    out.notes = [out.notes, 'Nutrition recalculée par ' + foodnoteAiProviderLabel() + ' en batch obligatoire'].filter(Boolean).join(' · ');
+    return out;
+  });
+  return { suggestions: merged, usage, rate_limits, completed: true };
+}
+
+
+async function foodnoteCallGroqVisionJson({ apiKey, model, prompt, image, maxTokens = 1100, temperature = 0.1 }) {
+  const content = image
+    ? [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: image } }]
+    : prompt;
+  const payload = {
+    model: foodnoteAiModel(model, 'vision'),
+    temperature,
+    max_tokens: maxTokens,
+    response_format: { type: 'json_object' },
+    ...(foodnoteAiProvider().id === 'groq' ? { reasoning_format: 'hidden', reasoning_effort: 'none' } : {}),
+    messages: [{ role: 'user', content }]
+  };
+  const response = await fetch(foodnoteAiChatUrl(), {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(payload)
+  });
+  const rate_limits = foodnoteGroqRateLimitHeaders(response.headers);
+  const txt = await response.text();
+  let data;
+  try { data = JSON.parse(txt); } catch (_) { data = { raw: txt }; }
+  if (!response.ok) {
+    const err = new Error(data?.error?.message || data?.error || txt || 'Erreur Groq');
+    err.statusCode = response.status;
+    err.details = data;
+    err.rate_limits = rate_limits;
+    throw err;
+  }
+  const usage = foodnoteNormalizeGroqUsage(data?.usage);
+  const contentText = String(data?.choices?.[0]?.message?.content || '').trim();
+  let parsed;
+  try { parsed = JSON.parse(foodnoteExtractJsonBlock(contentText)); }
+  catch (e) {
+    const err = new Error('Réponse Groq non JSON exploitable.');
+    err.statusCode = 502;
+    err.raw = contentText.slice(0, 1200);
+    err.usage = usage;
+    err.rate_limits = rate_limits;
+    throw err;
+  }
+  return { parsed, usage, rate_limits, raw: contentText };
+}
+
+function foodnoteNormalizeNutritionLabelFallbackItem(parsed) {
+  const root = parsed || {};
+  const item = root.item || root.label || root.food || root.product || (Array.isArray(root.items) ? root.items[0] : null) || root;
+  const per100 = item.per_100g || item.per100 || item.nutrition_100g || item.nutrition || item.nutriments || item.macros || item;
+  const nom = String(item.nom || item.name || item.product_name || item.produit || root.product_name || root.name || 'Produit scanné').trim() || 'Produit scanné';
+  const kcal = Math.round(foodnoteJsonNumber(per100.kcal ?? per100.calories ?? per100.energy_kcal ?? per100.energie ?? per100['énergie'] ?? item.kcal ?? item.calories ?? item.energy_kcal, 0));
+  const prot = Math.round(foodnoteJsonNumber(per100.prot ?? per100.proteines ?? per100['protéines'] ?? per100.protein ?? per100.proteins ?? item.prot ?? item.proteines ?? item.protein, 0) * 10) / 10;
+  const gluc = Math.round(foodnoteJsonNumber(per100.gluc ?? per100.glucides ?? per100.carbs ?? per100.carbohydrates ?? item.gluc ?? item.glucides ?? item.carbs, 0) * 10) / 10;
+  const lip = Math.round(foodnoteJsonNumber(per100.lip ?? per100.lipides ?? per100.fat ?? per100.graisses ?? item.lip ?? item.lipides ?? item.fat, 0) * 10) / 10;
+  if (!(kcal > 0) && !(prot > 0 || gluc > 0 || lip > 0)) return null;
+  return {
+    nom,
+    name: nom,
+    qty: 100,
+    defaut: 100,
+    unite: 'g',
+    kcal,
+    calories: kcal,
+    energy_kcal: kcal,
+    prot,
+    proteines: prot,
+    protéines: prot,
+    protein: prot,
+    gluc,
+    glucides: gluc,
+    carbs: gluc,
+    lip,
+    lipides: lip,
+    fat: lip,
+    kcal100: kcal,
+    kcal_100g: kcal,
+    prot100: prot,
+    prot_100g: prot,
+    gluc100: gluc,
+    gluc_100g: gluc,
+    lip100: lip,
+    lip_100g: lip,
+    source: foodnoteAiProviderLabel() + ' fallback OCR',
+    nutrition_source: foodnoteAiProvider().id + '_label_fallback',
+    confidence: item.confidence || root.confidence || '',
+    notes: item.notes || root.notes || 'Lecture assistée par ' + foodnoteAiProviderLabel() + ' depuis le parcours OCR existant.'
+  };
+}
+
+
+// Recette Groq structurée : normalise les ingrédients ligne par ligne.
+// Cette couche reste prudente : Groq fournit la structure, FoodNote complète uniquement
+// des ingrédients courants quand la nutrition par ingrédient manque encore.
+const FOODNOTE_RECIPE_INGREDIENT_FALLBACKS = [
+  { re: /beurre/i, kcal100: 753, prot100: 0.7, gluc100: 0.5, lip100: 82.0, unitWeight: 1 },
+  { re: /œuf|oeuf|oeufs|œufs/i, kcal100: 143, prot100: 12.6, gluc100: 0.7, lip100: 9.5, unitWeight: 50 },
+  { re: /farine/i, kcal100: 364, prot100: 10.0, gluc100: 76.0, lip100: 1.0, unitWeight: 1 },
+  { re: /sucre\s+vanill/i, kcal100: 395, prot100: 0, gluc100: 98.5, lip100: 0, unitWeight: 7.5 },
+  { re: /sucre/i, kcal100: 400, prot100: 0, gluc100: 100, lip100: 0, unitWeight: 1 },
+  { re: /p[ée]pites?.*chocolat|chocolat.*p[ée]pites?/i, kcal100: 510, prot100: 5.5, gluc100: 57, lip100: 29, unitWeight: 1 },
+  { re: /chocolat\s+noir/i, kcal100: 560, prot100: 7.8, gluc100: 45, lip100: 38, unitWeight: 1 },
+  { re: /levure\s+chimique|poudre\s+levante/i, kcal100: 53, prot100: 0.1, gluc100: 27, lip100: 0, unitWeight: 11 },
+  { re: /lait/i, kcal100: 47, prot100: 3.2, gluc100: 4.8, lip100: 1.6, unitWeight: 1 },
+  { re: /huile/i, kcal100: 884, prot100: 0, gluc100: 0, lip100: 100, unitWeight: 1 },
+  { re: /cr[eè]me/i, kcal100: 292, prot100: 2.3, gluc100: 3.0, lip100: 30, unitWeight: 1 },
+  { re: /banane/i, kcal100: 89, prot100: 1.1, gluc100: 23, lip100: 0.3, unitWeight: 120 },
+  { re: /pomme/i, kcal100: 52, prot100: 0.3, gluc100: 14, lip100: 0.2, unitWeight: 150 },
+  { re: /riz/i, kcal100: 350, prot100: 7.0, gluc100: 78, lip100: 0.6, unitWeight: 1 },
+  { re: /p[aâ]tes?|spaghetti|macaroni/i, kcal100: 350, prot100: 12, gluc100: 72, lip100: 1.5, unitWeight: 1 },
+  { re: /poulet/i, kcal100: 165, prot100: 31, gluc100: 0, lip100: 3.6, unitWeight: 1 }
+];
+
+function foodnoteRecipeIngredientFallbackForName(name) {
+  const label = String(name || '').trim();
+  return FOODNOTE_RECIPE_INGREDIENT_FALLBACKS.find(row => row.re.test(label)) || null;
+}
+
+function foodnoteRecipeIngredientQuantity(raw) {
+  if (!raw || typeof raw !== 'object') return { qty: 0, unit: 'g', unit_weight: 0, grams: 0 };
+  const unitRaw = foodnoteJsonText(raw.unit || raw.unite || raw.unité || raw.quantity_unit || raw.unit_label || '', '').toLowerCase();
+  const hasQuantityG = raw.quantity_g !== undefined || raw.qty_g !== undefined || raw.grams !== undefined || raw.grammes !== undefined || raw.g !== undefined;
+  const directG = foodnoteJsonNumber(raw.quantity_g ?? raw.qty_g ?? raw.grams ?? raw.grammes ?? raw.g, 0);
+  let qty = foodnoteJsonNumber(raw.qty ?? raw.quantity ?? raw.quantite ?? raw['quantité'] ?? raw.amount ?? raw.nombre, hasQuantityG ? directG : 0);
+  let unit = unitRaw || (hasQuantityG ? 'g' : 'g');
+  if (/^(gramme|grammes|gr|g)$/.test(unit)) unit = 'g';
+  if (/^(piece|pi[eè]ce|pcs?|unite|unit[eé]|oeuf|œuf)$/.test(unit)) unit = 'pièce';
+  if (/sachet/.test(unit)) unit = 'sachet';
+  const fallback = foodnoteRecipeIngredientFallbackForName(raw.name || raw.nom || raw.ingredient || raw.aliment || raw.food);
+  let unitWeight = foodnoteJsonNumber(raw.unit_weight ?? raw.poids_unite ?? raw.poidsUnite, 0);
+  if (!unitWeight && fallback && unit !== 'g') unitWeight = fallback.unitWeight || 0;
+  let grams = hasQuantityG ? directG : 0;
+  if (!grams) grams = unit === 'g' ? qty : (unitWeight > 0 ? qty * unitWeight : qty);
+  if (!qty && grams) qty = unit === 'g' ? grams : (unitWeight > 0 ? grams / unitWeight : grams);
+  return {
+    qty: recipeRound1(qty || grams || 0),
+    unit,
+    unit_weight: recipeRound1(unitWeight || (unit === 'g' ? 1 : 0)),
+    grams: recipeRound1(grams || 0)
+  };
+}
+
+function foodnoteNormalizeRecipeIngredientGroq(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const name = foodnoteJsonText(raw.name || raw.nom || raw.ingredient || raw.aliment || raw.food, '');
+  if (!name) return null;
+  const qtyInfo = foodnoteRecipeIngredientQuantity(raw);
+  const grams = Math.max(0, foodnoteJsonNumber(qtyInfo.grams, 0));
+  const nutrition = raw.nutrition || raw.nutriments || raw.macros || raw.per_100g || raw.per100 || raw.nutrition_100g || raw.nutrition_per_100g || {};
+  const fallback = foodnoteRecipeIngredientFallbackForName(name);
+  let kcal100 = foodnoteJsonNumber(raw.kcal100 ?? raw.kcal_100g ?? raw.calories100 ?? raw.calories_100g ?? nutrition.kcal100 ?? nutrition.kcal_100g ?? nutrition.kcal_per_100g, 0);
+  let prot100 = foodnoteJsonNumber(raw.prot100 ?? raw.prot_100g ?? raw.proteines100 ?? raw.proteins_100g ?? nutrition.prot100 ?? nutrition.prot_100g ?? nutrition.protein_per_100g, 0);
+  let gluc100 = foodnoteJsonNumber(raw.gluc100 ?? raw.gluc_100g ?? raw.glucides100 ?? raw.carbs_100g ?? nutrition.gluc100 ?? nutrition.gluc_100g ?? nutrition.carbs_per_100g, 0);
+  let lip100 = foodnoteJsonNumber(raw.lip100 ?? raw.lip_100g ?? raw.lipides100 ?? raw.fat_100g ?? nutrition.lip100 ?? nutrition.lip_100g ?? nutrition.fat_per_100g, 0);
+  let kcal = foodnoteJsonNumber(raw.kcal ?? raw.calories ?? raw.energy_kcal ?? nutrition.kcal ?? nutrition.calories ?? nutrition.energy_kcal, 0);
+  let prot = foodnoteJsonNumber(raw.prot ?? raw.proteines ?? raw['protéines'] ?? raw.protein ?? raw.proteins ?? nutrition.prot ?? nutrition.proteines ?? nutrition.protein, 0);
+  let gluc = foodnoteJsonNumber(raw.gluc ?? raw.glucides ?? raw.carbs ?? raw.carbohydrates ?? nutrition.gluc ?? nutrition.glucides ?? nutrition.carbs, 0);
+  let lip = foodnoteJsonNumber(raw.lip ?? raw.lipides ?? raw.fat ?? raw.graisses ?? nutrition.lip ?? nutrition.lipides ?? nutrition.fat, 0);
+  if (!(kcal100 > 0 || prot100 > 0 || gluc100 > 0 || lip100 > 0) && fallback) {
+    kcal100 = fallback.kcal100; prot100 = fallback.prot100; gluc100 = fallback.gluc100; lip100 = fallback.lip100;
+  }
+  if (grams > 0) {
+    if (!kcal && kcal100) kcal = kcal100 * grams / 100;
+    if (!prot && prot100) prot = prot100 * grams / 100;
+    if (!gluc && gluc100) gluc = gluc100 * grams / 100;
+    if (!lip && lip100) lip = lip100 * grams / 100;
+    if (!kcal100 && kcal) kcal100 = kcal * 100 / grams;
+    if (!prot100 && prot) prot100 = prot * 100 / grams;
+    if (!gluc100 && gluc) gluc100 = gluc * 100 / grams;
+    if (!lip100 && lip) lip100 = lip * 100 / grams;
+  }
+  return {
+    name,
+    nom: name,
+    qty: recipeRound1(qtyInfo.qty || grams || 0),
+    quantity_g: recipeRound1(grams || 0),
+    unit: qtyInfo.unit || 'g',
+    unite: qtyInfo.unit || 'g',
+    unit_weight: recipeRound1(qtyInfo.unit_weight || 0),
+    unit_label: qtyInfo.unit || 'g',
+    kcal: recipeRoundKcal(kcal),
+    prot: recipeRound1(prot),
+    gluc: recipeRound1(gluc),
+    lip: recipeRound1(lip),
+    kcal100: recipeRoundKcal(kcal100),
+    prot100: recipeRound1(prot100),
+    gluc100: recipeRound1(gluc100),
+    lip100: recipeRound1(lip100),
+    source: foodnoteJsonText(raw.source || raw.nutrition_source, fallback ? (foodnoteAiProviderLabel() + ' Recipe + base prudente') : (foodnoteAiProviderLabel() + ' Recipe')),
+    confidence: foodnoteJsonText(raw.confidence || raw.confiance, fallback ? 'medium' : ''),
+    save_to_base: foodnoteJsonBoolean(raw.save_to_base ?? raw.saveToBase, true),
+    raw_json: JSON.stringify(raw)
+  };
+}
+
+function foodnoteExtractRecipeIngredientList(root, item) {
+  const candidates = [
+    root?.ingredients,
+    root?.ingredients_detected,
+    root?.ingredient_list,
+    root?.recipe?.ingredients,
+    root?.recette?.ingredients,
+    root?.parsed?.ingredients,
+    root?.parsed?.recipe?.ingredients,
+    item?.ingredients,
+    item?.ingredient_list
+  ];
+  const list = candidates.find(Array.isArray) || [];
+  return list.map(foodnoteNormalizeRecipeIngredientGroq).filter(Boolean);
+}
+
+function foodnoteRecipeTotalsFromIngredientList(ingredients) {
+  return (ingredients || []).reduce((acc, it) => {
+    acc.weight += foodnoteJsonNumber(it.quantity_g || (it.unit === 'g' ? it.qty : it.qty * it.unit_weight), 0);
+    acc.kcal += foodnoteJsonNumber(it.kcal, 0);
+    acc.prot += foodnoteJsonNumber(it.prot, 0);
+    acc.gluc += foodnoteJsonNumber(it.gluc, 0);
+    acc.lip += foodnoteJsonNumber(it.lip, 0);
+    return acc;
+  }, { weight: 0, kcal: 0, prot: 0, gluc: 0, lip: 0 });
+}
+
+function foodnoteNormalizeRecipeFallbackItem(parsed, servings = 4, eaten = 1) {
+  const root = parsed || {};
+  const item = root.item || root.recipe || root.recette || (Array.isArray(root.items) ? root.items[0] : null) || root;
+  const ingredients = foodnoteExtractRecipeIngredientList(root, item);
+  const ingredientTotals = foodnoteRecipeTotalsFromIngredientList(ingredients);
+  const nutrition = item.per_100g || item.per100 || item.nutrition_100g || item.nutrition || item.macros || item;
+  let totalWeight = Math.max(1, Math.round(foodnoteJsonNumber(item.totalWeight ?? item.total_weight ?? item.total_weight_g ?? item.poids_total_g ?? item.poidsTotal ?? item.qty ?? item.quantity_g ?? root.total_weight_g, ingredientTotals.weight || 100)));
+  if (ingredientTotals.weight > 0 && (!totalWeight || totalWeight === 100)) totalWeight = Math.max(1, Math.round(ingredientTotals.weight));
+  const safeServings = Math.max(1, foodnoteJsonNumber(servings, 4));
+  const safeEaten = Math.max(0.1, foodnoteJsonNumber(eaten, 1));
+  const qty = Math.max(1, Math.round(totalWeight * safeEaten / safeServings));
+  let kcal100 = Math.round(foodnoteJsonNumber(nutrition.kcal100 ?? nutrition.kcal_100g ?? nutrition.kcal ?? nutrition.calories ?? nutrition.energy_kcal ?? item.kcal100 ?? item.kcal_100g, 0));
+  let prot100 = Math.round(foodnoteJsonNumber(nutrition.prot100 ?? nutrition.prot_100g ?? nutrition.prot ?? nutrition.proteines ?? nutrition['protéines'] ?? nutrition.protein ?? item.prot100 ?? item.prot_100g, 0) * 10) / 10;
+  let gluc100 = Math.round(foodnoteJsonNumber(nutrition.gluc100 ?? nutrition.gluc_100g ?? nutrition.gluc ?? nutrition.glucides ?? nutrition.carbs ?? nutrition.carbohydrates ?? item.gluc100 ?? item.gluc_100g, 0) * 10) / 10;
+  let lip100 = Math.round(foodnoteJsonNumber(nutrition.lip100 ?? nutrition.lip_100g ?? nutrition.lip ?? nutrition.lipides ?? nutrition.fat ?? nutrition.graisses ?? item.lip100 ?? item.lip_100g, 0) * 10) / 10;
+  if (ingredients.length && ingredientTotals.weight > 0 && (ingredientTotals.kcal > 0 || ingredientTotals.prot > 0 || ingredientTotals.gluc > 0 || ingredientTotals.lip > 0)) {
+    kcal100 = recipeRoundKcal(ingredientTotals.kcal * 100 / ingredientTotals.weight);
+    prot100 = recipeRound1(ingredientTotals.prot * 100 / ingredientTotals.weight);
+    gluc100 = recipeRound1(ingredientTotals.gluc * 100 / ingredientTotals.weight);
+    lip100 = recipeRound1(ingredientTotals.lip * 100 / ingredientTotals.weight);
+  }
+  if (!(kcal100 > 0) && !(prot100 > 0 || gluc100 > 0 || lip100 > 0)) return null;
+  const nom = String(item.nom || item.name || item.recipe_name || item.nom_recette || root.recipe_name || 'Plat maison').trim() || 'Plat maison';
+  return {
+    nom,
+    name: nom,
+    totalWeight,
+    total_weight_g: totalWeight,
+    servings: safeServings,
+    portions: safeServings,
+    eaten: safeEaten,
+    qty,
+    defaut: qty,
+    unite: 'g',
+    kcal100,
+    kcal_100g: kcal100,
+    prot100,
+    prot_100g: prot100,
+    gluc100,
+    gluc_100g: gluc100,
+    lip100,
+    lip_100g: lip100,
+    kcal: Math.round(kcal100 * qty / 100),
+    prot: Math.round(prot100 * qty / 10) / 10,
+    gluc: Math.round(gluc100 * qty / 10) / 10,
+    lip: Math.round(lip100 * qty / 10) / 10,
+    source: 'Recette ' + foodnoteAiProviderLabel() + ' fallback',
+    nutrition_source: foodnoteAiProvider().id + '_recipe_photo_fallback',
+    ingredients,
+    notes: item.notes || root.notes || 'Recette structurée par ' + foodnoteAiProviderLabel() + ' depuis la photo, à valider.'
+  };
+}
+
+app.post('/api/groq/nutrition-label-fallback', requireUser, async (req, res) => {
+  try {
+    const resolvedKey = foodnoteResolveGroqApiKey(req.foodnoteUserId);
+    const apiKey = resolvedKey.key;
+    if (!apiKey) {
+      return res.status(400).json({ ok:false, error: resolvedKey.storage_enabled ? 'Clé Groq absente côté serveur. Enregistre-la dans IA > Clé API Groq, ou configure GROQ_API_KEY dans Docker.' : 'Clé Groq absente côté serveur. Configure GROQ_API_KEY dans Docker, ou active FOODNOTE_ALLOW_UI_SECRET_STORAGE=1.', storage_enabled: !!resolvedKey.storage_enabled, enable_flag: 'FOODNOTE_ALLOW_UI_SECRET_STORAGE=1' });
+    }
+    const body = req.body || {};
+    const imageInfo = body.image || body.imageDataUrl || body.photo ? foodnoteValidateVisionImageDataUrl(body.image || body.imageDataUrl || body.photo || '') : { image: '', bytes: 0 };
+    const ocrText = String(body.ocrText || body.text || '').trim().slice(0, 4000);
+    if (!imageInfo.image && !ocrText) return res.status(400).json({ ok:false, error:'Image ou texte OCR requis pour la relecture Groq.' });
+    const model = String(body.model || process.env.GROQ_VISION_MODEL || 'qwen/qwen3.6-27b').trim();
+    const prompt = `Tu es un lecteur d'étiquette nutritionnelle pour FoodNote.
+
+Objectif : extraire UNIQUEMENT les valeurs nutritionnelles POUR 100 g d'un produit. Si la photo contient aussi une colonne par portion, privilégie la colonne pour 100 g. Si seules des valeurs par portion existent avec un poids de portion clair, convertis en valeurs pour 100 g.
+${ocrText ? `Texte OCR local fourni par FoodNote, possiblement faux :\n${ocrText}\n` : ''}
+Réponds UNIQUEMENT en JSON valide, sans markdown, au format :
+{
+  "product_name": "Nom produit court",
+  "per_100g": { "kcal": 82, "prot": 8.7, "gluc": 10, "lip": 0.2 },
+  "confidence": "high|medium|low",
+  "notes": "point à vérifier si nécessaire"
+}
+Règles :
+- ne crée pas un repas ; il s'agit d'un aliment à enregistrer dans la base ;
+- kcal/prot/gluc/lip sont obligatoires et numériques ;
+- kcal = kilocalories, pas kJ ;
+- prot/gluc/lip en grammes pour 100 g ;
+- si une valeur est illisible, donne la meilleure lecture prudente et indique l'incertitude dans notes ;
+- aucune écriture en base, seulement extraction.`;
+    const call = await foodnoteCallGroqVisionJson({ apiKey, model, prompt, image: imageInfo.image, maxTokens: body.max_tokens || body.maxTokens || 800, temperature: body.temperature ?? 0.0 });
+    const item = foodnoteNormalizeNutritionLabelFallbackItem(call.parsed);
+    if (!item) return res.status(502).json({ ok:false, error: foodnoteAiProviderLabel() + ' n’a pas renvoyé de tableau nutritionnel exploitable pour 100 g.', raw: call.raw, model, usage: call.usage, rate_limits: call.rate_limits });
+    const usage_summary = foodnoteRecordGroqUsage(req.foodnoteUserId, { feature:'Tableau nutritionnel fallback', model, usage: call.usage, image_bytes: imageInfo.bytes, rate_limits: call.rate_limits });
+    res.json({ ok:true, model, usage: call.usage, usage_summary, rate_limits: call.rate_limits, image_bytes: imageInfo.bytes, source: foodnoteAiProvider().id + '_label_fallback', item, items:[item], raw: call.raw });
+  } catch (e) {
+    console.error('Groq fallback tableau nutritionnel erreur:', e);
+    res.status(e.statusCode || 500).json({ ok:false, error:e.message, details:e.details || undefined, rate_limits:e.rate_limits || undefined });
+  }
+});
+
+app.post('/api/groq/recipe-photo-fallback', requireUser, async (req, res) => {
+  try {
+    const resolvedKey = foodnoteResolveGroqApiKey(req.foodnoteUserId);
+    const apiKey = resolvedKey.key;
+    if (!apiKey) {
+      return res.status(400).json({ ok:false, error: resolvedKey.storage_enabled ? 'Clé Groq absente côté serveur. Enregistre-la dans IA > Clé API Groq, ou configure GROQ_API_KEY dans Docker.' : 'Clé Groq absente côté serveur. Configure GROQ_API_KEY dans Docker, ou active FOODNOTE_ALLOW_UI_SECRET_STORAGE=1.', storage_enabled: !!resolvedKey.storage_enabled, enable_flag: 'FOODNOTE_ALLOW_UI_SECRET_STORAGE=1' });
+    }
+    const body = req.body || {};
+    const { image, bytes } = foodnoteValidateVisionImageDataUrl(body.image || body.imageDataUrl || body.photo || '');
+    const ocrText = String(body.ocrText || body.text || '').trim().slice(0, 5000);
+    const servings = Math.max(1, foodnoteJsonNumber(body.servings || body.portions || 4, 4));
+    const eaten = Math.max(0.1, foodnoteJsonNumber(body.eaten || body.consumed_servings || 1, 1));
+    const model = String(body.model || process.env.GROQ_VISION_MODEL || 'qwen/qwen3.6-27b').trim();
+    const prompt = `Tu es un assistant recette pour FoodNote. Lis cette photo de recette, liste d'ingrédients ou préparation.
+
+Objectif : produire une recette structurée : ingrédients individuels éditables + total recette.
+${ocrText ? `Texte OCR local fourni par FoodNote, possiblement faux :\n${ocrText}\n` : ''}
+La recette fait environ ${servings} portion(s). L'utilisateur mangera ${eaten} portion(s), mais les valeurs demandées doivent rester POUR 100 g du plat complet.
+
+Réponds UNIQUEMENT en JSON valide, sans markdown, au format :
+{
+  "recipe_name": "Nom du plat court",
+  "servings": 8,
+  "total_weight_g": 920,
+  "ingredients": [
+    {
+      "name": "Courgettes",
+      "quantity_g": 500,
+      "unit": "g",
+      "kcal": 85,
+      "prot": 6.0,
+      "gluc": 15.0,
+      "lip": 1.5,
+      "kcal100": 17,
+      "prot100": 1.2,
+      "gluc100": 3.0,
+      "lip100": 0.3,
+      "confidence": "high|medium|low",
+      "save_to_base": true
+    }
+  ],
+  "per_100g": { "kcal": 132, "prot": 6.5, "gluc": 9.8, "lip": 7.1 },
+  "confidence": "high|medium|low",
+  "notes": "quantités estimées à vérifier"
+}
+Règles :
+- analyse la recette comme un plat complet ;
+- estime les quantités manquantes de façon réaliste ;
+- total_weight_g est le poids final estimé du plat ;
+- kcal/prot/gluc/lip sont les valeurs pour 100 g du plat complet ;
+- n'écris rien en SQLite ; l'utilisateur validera dans FoodNote.`;
+    const call = await foodnoteCallGroqVisionJson({ apiKey, model, prompt, image, maxTokens: body.max_tokens || body.maxTokens || 2200, temperature: body.temperature ?? 0.1 });
+    const item = foodnoteNormalizeRecipeFallbackItem(call.parsed, servings, eaten);
+    if (!item) return res.status(502).json({ ok:false, error: foodnoteAiProviderLabel() + ' n’a pas renvoyé de recette exploitable avec valeurs pour 100 g.', raw: call.raw, model, usage: call.usage, rate_limits: call.rate_limits });
+    const usage_summary = foodnoteRecordGroqUsage(req.foodnoteUserId, { feature:'Recette photo fallback', model, usage: call.usage, image_bytes: bytes, rate_limits: call.rate_limits });
+    res.json({ ok:true, model, usage: call.usage, usage_summary, rate_limits: call.rate_limits, image_bytes: bytes, source: foodnoteAiProvider().id + '_recipe_photo_fallback', item, recipe:item, raw: call.raw });
+  } catch (e) {
+    console.error('Groq fallback recette photo erreur:', e);
+    res.status(e.statusCode || 500).json({ ok:false, error:e.message, details:e.details || undefined, rate_limits:e.rate_limits || undefined });
+  }
+});
+
+app.post('/api/groq/vision-meal', requireUser, async (req, res) => {
+  try {
+    const resolvedKey = foodnoteResolveGroqApiKey(req.foodnoteUserId);
+    const apiKey = resolvedKey.key;
+    if (!apiKey) {
+      return res.status(400).json({
+        ok:false,
+        error: resolvedKey.storage_enabled
+          ? 'Clé Groq absente côté serveur. Enregistre-la dans IA > Clé API Groq, ou configure GROQ_API_KEY dans Docker.'
+          : 'Clé Groq absente côté serveur. Configure GROQ_API_KEY dans Docker, ou active FOODNOTE_ALLOW_UI_SECRET_STORAGE=1 pour autoriser la sauvegarde SQLite depuis l’interface.',
+        storage_enabled: !!resolvedKey.storage_enabled,
+        enable_flag: 'FOODNOTE_ALLOW_UI_SECRET_STORAGE=1'
+      });
+    }
+
+    const body = req.body || {};
+    const { image, bytes } = foodnoteValidateVisionImageDataUrl(body.image || body.imageDataUrl || body.photo || '');
+    const note = String(body.note || body.description || '').trim().slice(0, 600);
+    const model = String(body.model || process.env.GROQ_VISION_MODEL || 'qwen/qwen3.6-27b').trim();
+    const prompt = `Tu es un assistant nutrition pour FoodNote. Analyse cette photo de repas.
+
+Objectif : proposer des éléments nutritionnels saisissables, réutilisables et validables par l'utilisateur.
+${note ? `Contexte utilisateur optionnel : ${note}
+` : ''}
+Réponds UNIQUEMENT en JSON valide, sans markdown.
+Chaque suggestion DOIT contenir obligatoirement : nom, item_type, qty, kcal, prot, gluc, lip. Tu peux aussi ajouter kcal100/prot100/gluc100/lip100 si tu connais une valeur de référence.
+Si tu reconnais un aliment ou un plat, tu DOIS estimer ses kcal/prot/gluc/lip pour la quantité consommée. N'utilise jamais null, inconnu, N/A ou une chaîne vide pour ces valeurs.
+Format exact :
+{
+  "suggestions": [
+    {
+      "nom": "Poulet grillé",
+      "item_type": "aliment_simple",
+      "qty": 140,
+      "kcal": 230,
+      "prot": 35,
+      "gluc": 0,
+      "lip": 8,
+      "kcal100": 164,
+      "prot100": 25,
+      "gluc100": 0,
+      "lip100": 5.7,
+      "confidence_food": "high",
+      "confidence_quantity": "medium",
+      "decomposition_recommended": false,
+      "save_to_base": true,
+      "notes": "quantité à vérifier"
+    },
+    {
+      "nom": "Taboulé",
+      "item_type": "plat_compose",
+      "qty": 180,
+      "kcal": 270,
+      "prot": 6,
+      "gluc": 36,
+      "lip": 10,
+      "kcal100": 150,
+      "prot100": 3.3,
+      "gluc100": 20,
+      "lip100": 5.6,
+      "confidence_food": "high",
+      "confidence_quantity": "medium",
+      "decomposition_recommended": false,
+      "save_to_base": true,
+      "notes": "Plat composé : détail des ingrédients non estimé depuis la photo."
+    }
+  ]
+}
+Règles de découpage :
+- une suggestion = un élément nutritionnel saisissable, pas forcément un ingrédient brut ;
+- sépare les éléments seulement s'ils sont clairement distincts dans l'assiette, estimables séparément et corrigeables séparément par l'utilisateur ;
+- garde les plats composés ou mélangés en une seule ligne générique : taboulé, lasagnes, couscous, paella, gratin, soupe, curry, pizza, pâtes bolognaise, salade composée mélangée ;
+- ne décompose jamais automatiquement un plat composé en semoule/tomate/huile/etc. depuis une simple photo ;
+- burger + frites = deux lignes si les frites sont séparées ; poulet + riz + haricots verts = trois lignes ; taboulé seul = une ligne ;
+- nom doit rester réutilisable : "Taboulé", "Poulet grillé", "Riz cuit". N'inclus pas date, restaurant, assiette ou contexte photo dans le nom ;
+- item_type doit être l'un de : aliment_simple, plat_compose, sauce_extra, boisson, incertain ;
+- sauce/huile : ligne séparée seulement si visible, à part ou significative. Sinon note l'incertitude dans notes ;
+- qty en grammes consommés ; kcal/prot/gluc/lip pour cette quantité, pas pour 100 g ;
+- kcal/prot/gluc/lip sont obligatoires pour chaque ligne et doivent être à la racine de chaque objet suggestion, pas dans un objet imbriqué nutrition/macros ; si l'estimation est incertaine, fournis la meilleure estimation prudente et indique l'incertitude dans notes ;
+- les macros sont les totaux de la portion : exemple 180 g de taboulé = environ 270 kcal, pas les valeurs pour 100 g ;
+- utilise confidence_food et confidence_quantity avec high, medium ou low ;
+- si tu hésites entre détailler et regrouper, regroupe en plat_compose avec notes ;
+- ne fais aucune phrase hors JSON.`;
+
+    const payload = {
+      model: foodnoteAiModel(model, 'vision'),
+      temperature: body.temperature ?? 0.1,
+      max_tokens: body.max_tokens || body.maxTokens || 1400,
+      response_format: { type: 'json_object' },
+      ...(foodnoteAiProvider().id === 'groq' ? { reasoning_format: 'hidden', reasoning_effort: 'none' } : {}),
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'text', text: prompt },
+          { type: 'image_url', image_url: { url: image } }
+        ]
+      }]
+    };
+
+    const response = await fetch(foodnoteAiChatUrl(), {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(payload)
+    });
+    const rate_limits = foodnoteGroqRateLimitHeaders(response.headers);
+    const txt = await response.text();
+    let data;
+    try { data = JSON.parse(txt); } catch (_) { data = { raw: txt }; }
+    if (!response.ok) {
+      return res.status(response.status).json({
+        ok:false,
+        error: data?.error?.message || data?.error || txt || 'Erreur Groq Vision',
+        details: data,
+        source: resolvedKey.source,
+        model,
+        rate_limits
+      });
+    }
+
+    const visionUsage = foodnoteNormalizeGroqUsage(data?.usage);
+    const content = String(data?.choices?.[0]?.message?.content || '').trim();
+    let parsed;
+    try { parsed = JSON.parse(foodnoteExtractJsonBlock(content)); }
+    catch (e) {
+      return res.status(502).json({ ok:false, error:'Réponse Groq Vision non JSON exploitable.', raw: content.slice(0, 1200), model, usage: visionUsage, rate_limits });
+    }
+    let suggestions = foodnoteNormalizeVisionMealSuggestions(parsed);
+
+    // V4 : la vision sert à reconnaître le contenu et les quantités, mais ne devient plus
+    // la source finale des kcal/macros. On force un batch nutrition texte pour TOUTES les lignes,
+    // puis on utilise la base personnelle/CIQUAL uniquement en filet de sécurité.
+    const batchCompletion = await foodnoteCompleteVisionNutritionWithGroq({ apiKey, model, suggestions, force: true });
+    suggestions = await foodnoteEnrichVisionMealSuggestions(req.foodnoteUserId, batchCompletion.suggestions);
+
+    const usage = foodnoteMergeGroqUsage(visionUsage, batchCompletion.usage);
+    const effectiveRateLimits = batchCompletion.rate_limits || rate_limits;
+    if (!suggestions.length) {
+      return res.status(502).json({ ok:false, error: foodnoteAiProviderLabel() + ' Vision n’a renvoyé aucune suggestion exploitable avec calories et macros. Reprends une photo plus nette ou ajoute une précision texte.', raw: content.slice(0, 1200), model, usage, rate_limits: effectiveRateLimits });
+    }
+    const missingNutrition = foodnoteVisionSuggestionsMissingNutrition(suggestions);
+    if (missingNutrition.length) {
+      return res.status(502).json({
+        ok:false,
+        error: foodnoteAiProviderLabel() + ' a identifié des aliments mais le batch nutrition n’a pas produit de calories/macros exploitables. Analyse refusée pour éviter un ajout incomplet.',
+        missing_nutrition: missingNutrition.map(x => x.nom || x.name || 'Aliment IA'),
+        nutrition_batch_error: batchCompletion.error || '',
+        raw: content.slice(0, 1200),
+        model,
+        usage,
+        rate_limits: effectiveRateLimits
+      });
+    }
+    suggestions = suggestions.map(foodnoteCanonicalVisionSuggestionForClient);
+    const usage_summary = foodnoteRecordGroqUsage(req.foodnoteUserId, { feature:'Photo plat', model, usage, image_bytes: bytes, rate_limits: effectiveRateLimits });
+    res.json({
+      ok:true,
+      model,
+      image_bytes: bytes,
+      usage,
+      usage_summary,
+      rate_limits: effectiveRateLimits,
+      nutrition_completed: !!batchCompletion.completed,
+      nutrition_mode: 'groq_batch_obligatoire_v4',
+      suggestions,
+      items: suggestions,
+      debug_nutrition: suggestions.map(x => ({ nom:x.nom, qty:x.qty, kcal:x.kcal, prot:x.prot, gluc:x.gluc, lip:x.lip, source:x.nutrition_source || '' })),
+      raw: content
+    });
+  } catch (e) {
+    console.error('Groq Vision repas erreur:', e);
+    res.status(e.statusCode || 500).json({ ok:false, error:e.message });
+  }
 });
 
 app.post(['/api/groq', '/api/groq/chat'], requireUser, async (req, res) => {
@@ -6123,12 +8082,12 @@ app.post(['/api/groq', '/api/groq/chat'], requireUser, async (req, res) => {
       return res.status(400).json({ error: 'Message Groq vide.' });
     }
     const payload = {
-      model: body.model || 'llama-3.1-8b-instant',
+      model: foodnoteAiModel(body.model, 'text'),
       messages,
       temperature: body.temperature ?? 0.2,
       max_tokens: body.max_tokens || body.maxTokens || 700,
     };
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    const response = await fetch(foodnoteAiChatUrl(), {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${apiKey}`,
@@ -6136,6 +8095,7 @@ app.post(['/api/groq', '/api/groq/chat'], requireUser, async (req, res) => {
       },
       body: JSON.stringify(payload)
     });
+    const rate_limits = foodnoteGroqRateLimitHeaders(response.headers);
     const txt = await response.text();
     let data;
     try { data = JSON.parse(txt); } catch (_) { data = { raw: txt }; }
@@ -6143,9 +8103,14 @@ app.post(['/api/groq', '/api/groq/chat'], requireUser, async (req, res) => {
       return res.status(response.status).json({
         error: data?.error?.message || data?.error || txt || 'Erreur Groq',
         details: data,
-        source: resolvedKey.source
+        source: resolvedKey.source,
+        rate_limits
       });
     }
+    const usage = foodnoteNormalizeGroqUsage(data?.usage);
+    if (usage) data.usage = usage;
+    if (rate_limits) data.rate_limits = rate_limits;
+    data.usage_summary = foodnoteRecordGroqUsage(req.foodnoteUserId, { feature:'IA texte', model: payload.model, usage, rate_limits });
     res.json(data);
   } catch (e) {
     console.error('Groq proxy erreur:', e);

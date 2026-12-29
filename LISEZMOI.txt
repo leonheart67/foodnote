@@ -1,0 +1,6 @@
+FoodNote - nettoyage JS (2026-12-29) - a appliquer APRES foodnote_css_clean_20261229.zip
+1. Copier ce zip par-dessus le projet.
+2. SUPPRIMER public/assets/js/core/06-foodnote-ui-taxonomy.js (non charge, mort).
+3. server.js et docker-compose.yml changent : redemarrer le conteneur (docker compose up -d --build).
+4. Version unique = package.json (0.24.0-beta.1). Le serveur la lit ; le controle static-check verifie client + compose.
+5. Debug des erreurs ignorees : localStorage.foodnote_debug='1' (navigateur) ou FOODNOTE_DEBUG=1 (serveur) ; liste dans window.__fnSwallowed.

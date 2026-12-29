@@ -1,0 +1,133 @@
+/*
+ * FoodNote — 88-frequent-foods.css
+ * Rôle : Affichage du bouton “aliments fréquents”, du contenu de la liste et du toast de confirmation.
+ * Ne doit pas gérer : le shell du popover (87-shared-page-components.css), le calcul des aliments fréquents,
+ * l’ajout au journal, les observers DOM ou la logique de positionnement dynamique.
+ */
+
+.fn-freq-btn {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-left: 6px;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color .15s, background .15s;
+}
+
+.fn-freq-btn:hover {
+  border-color: var(--fn-ds-accent, #3f7a57);
+  background: var(--fn-ds-accent-soft, #e1efe2);
+}
+
+#fn-freq-bubble .fn-anchored-popover__body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+#fn-freq-bubble .fn-freq-body {
+  display: grid;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+#fn-freq-bubble .fn-freq-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--fn-ds-border, rgba(97, 74, 46, .12));
+  border-radius: 17px;
+  background: var(--fn-ds-surface-soft, #f3eadf);
+  color: var(--fn-ds-text, #211f1a);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .12s, background .12s, transform .05s;
+}
+
+#fn-freq-bubble .fn-freq-item:hover,
+#fn-freq-bubble .fn-freq-item:focus-visible {
+  border-color: var(--fn-ds-accent, #3f7a57);
+  background: var(--fn-ds-surface-muted, #eadfce);
+  outline: none;
+}
+
+#fn-freq-bubble .fn-freq-item:active {
+  transform: scale(.99);
+}
+
+#fn-freq-bubble .fn-freq-main {
+  flex: 1;
+  min-width: 0;
+}
+
+#fn-freq-bubble .fn-freq-name {
+  overflow: hidden;
+  color: var(--fn-ds-text, #211f1a);
+  font-size: 13.5px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#fn-freq-bubble .fn-freq-macros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 11px;
+}
+
+#fn-freq-bubble .fn-freq-macros .mk { color: var(--fn-ds-kcal, #df7f2a); }
+#fn-freq-bubble .fn-freq-macros .mp { color: var(--fn-ds-prot, #2878a8); }
+#fn-freq-bubble .fn-freq-macros .mg { color: var(--fn-ds-gluc, #8266c7); }
+#fn-freq-bubble .fn-freq-macros .ml { color: var(--fn-ds-lip, #c9932e); }
+
+#fn-freq-bubble .fn-freq-qty {
+  flex: 0 0 auto;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--fn-ds-accent-soft, #e1efe2);
+  color: var(--fn-ds-accent-strong, #2e5d42);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+#fn-freq-bubble .fn-freq-empty {
+  padding: 14px;
+  color: var(--fn-ds-muted, #8b8172);
+  font-size: 13px;
+  text-align: center;
+}
+
+#fn-freq-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 96px;
+  z-index: 2147483600;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: var(--fn-ds-accent-strong, #2e5d42);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity .2s;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .25);
+}
+
+#fn-freq-toast.is-visible,
+.fn-freq-toast.is-visible { opacity: 1; }

@@ -1,0 +1,327 @@
+
+/* ── origine : 71-objective-page-theme.css ── */
+/*
+ * FoodNote — Objectif : programme et phases
+ * Rôle : Gérer les styles du constructeur de programme, des phases et des tuiles Objectif extraits de l’ancienne couche design.
+ * Ne doit pas gérer : le calcul des objectifs, les données du profil, Récap, ni des corrections globales.
+ *
+ * Migration : déclarations conservées à l’identique et à leur position historique dans la cascade.
+ */
+
+html body #page-objectif .fn-metric,
+html body #page-objectif .stats-commercial-card,
+html body #page-objectif .stats-commercial-grid > *,
+html body #page-objectif .objectif-commercial-grid > *,
+html body #page-objectif .objectif-target-grid > *,
+html body #page-objectif [class*="target-tile"] {
+  background: var(--fn-ds-surface) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border-color: var(--fn-border-soft, rgba(46, 53, 43, .10)) !important;
+}
+
+
+html body #page-objectif .fn-ui-program-builder {
+  display: grid !important;
+  gap: 12px !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+html body #page-objectif .fn-ui-program-builder .fn-ui-section-head {
+  margin: 10px 2px 6px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+html body #page-objectif .fn-ui-program-builder .fn-ui-section-head b {
+  font-size: .96rem !important;
+  font-weight: var(--fn-ds-w-semibold, 700) !important;
+}
+
+html body #page-objectif .fn-ui-program-builder .fn-ui-section-head em {
+  color: var(--fn-ds-muted) !important;
+  font-size: .78rem !important;
+}
+
+
+html body #page-objectif .fn-ui-phase-card {
+  border: 1px solid color-mix(in srgb, var(--phase-color, var(--fn-ds-accent)) 52%, var(--fn-ds-border)) !important;
+}
+
+html body #page-objectif .fn-ui-phase-card-pool {
+  display: flex !important;
+  align-items: center !important;
+  gap: 9px !important;
+  min-height: 42px !important;
+  padding: 11px 14px !important;
+}
+
+html body #page-objectif .fn-ui-phase-card-program {
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr) auto auto !important;
+  align-items: center !important;
+  gap: 10px !important;
+  min-height: 58px !important;
+  padding: 12px 14px !important;
+}
+
+html body #page-objectif .fn-ui-phase-dot {
+  width: 10px !important;
+  height: 10px !important;
+  border-radius: 999px !important;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--phase-color, var(--fn-ds-accent)) 30%, transparent) !important;
+}
+
+html body #page-objectif .fn-ui-phase-name {
+  color: var(--fn-ds-text) !important;
+  font-weight: var(--fn-ds-w-semibold, 700) !important;
+}
+
+html body #page-objectif .fn-ui-phase-desc {
+  color: var(--fn-ds-muted) !important;
+}
+
+html body #page-objectif .fn-ui-phase-main {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 3px !important;
+  min-width: 0;
+}
+
+html body #page-objectif .fn-ui-phase-controls {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 7px !important;
+}
+
+html body #page-objectif .fn-ui-icon-btn,
+html body #page-objectif .phase-info-btn {
+  border: 1px solid color-mix(in srgb, var(--phase-color, var(--fn-ds-accent)) 16%, var(--fn-ds-border)) !important;
+  background: color-mix(in srgb, var(--phase-color, var(--fn-ds-accent)) 9%, var(--fn-ds-surface)) !important;
+  color: var(--fn-ds-text) !important;
+  box-shadow: none !important;
+}
+
+html body #page-objectif .fn-ui-week-input {
+  border: 1px solid var(--fn-ds-border) !important;
+  background: var(--fn-ds-surface) !important;
+  color: var(--fn-ds-text) !important;
+  border-radius: var(--fn-ds-radius-sm, 10px) !important;
+}
+
+
+html body #page-objectif .fn-ui-phase-bar {
+  box-shadow: none !important;
+}
+
+html body #page-objectif .fn-ui-phase-bar-head {
+  display: flex !important;
+  align-items: baseline !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  margin-bottom: 8px !important;
+  color: var(--fn-ds-muted) !important;
+}
+
+html body #page-objectif .fn-ui-phase-bar-head strong {
+  color: var(--fn-ds-text) !important;
+}
+
+html body #page-objectif .fn-ui-phase-segments {
+  display: flex !important;
+  height: 18px !important;
+  overflow: hidden !important;
+  border-radius: 999px !important;
+  background: color-mix(in srgb, var(--fn-ds-text) 7%, transparent) !important;
+}
+
+html body #page-objectif .fn-ui-phase-segments i {
+  flex: var(--phase-weeks, 1) 1 0;
+  min-width: 0;
+  display: grid !important;
+  place-items: center !important;
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--phase-color, var(--fn-ds-accent)) 72%, #fff),
+    var(--phase-color, var(--fn-ds-accent))
+  ) !important;
+  color: color-mix(in srgb, var(--fn-ds-text) 18%, #fff) !important;
+  font-style: normal;
+  font-size: .68rem !important;
+  font-weight: var(--fn-ds-w-semibold, 700) !important;
+}
+
+html body #page-objectif .fn-ui-phase-labels {
+  display: flex !important;
+  gap: 8px !important;
+  margin-top: 8px !important;
+  color: var(--fn-ds-muted) !important;
+  font-size: .75rem !important;
+}
+
+html body #page-objectif .fn-ui-phase-labels span {
+  flex: var(--phase-weeks, 1) 1 0 !important;
+  min-width: 0;
+  text-align: center;
+}
+
+html body #page-objectif [class*="target-tile"]::before {
+  opacity: 0 !important;
+  background: transparent !important;
+}
+
+/* ── origine : 71-design-page-styles-after-objective.css ── */
+/*
+ * FoodNote — 71-design-page-styles-after-objective.css
+ * Rôle : conserver la portion de styles de page située avant le composant partagé Historique/Stats dans la cascade historique.
+ * Ne doit pas gérer : le composant des cartes journalières Historique/Stats, déplacé dans 71-history-stats-day-cards.css.
+ *
+ * Fichier transitoire de migration : ne pas y ajouter de nouveaux styles.
+ */
+
+/*
+ * FoodNote — styles de page legacy après Objectif
+ * Rôle : Conserver temporairement les règles qui suivaient le bloc Objectif extrait de 71-design-page-styles.css.
+ * Ne doit pas gérer : de nouvelles règles ou corrections. Ces styles doivent être migrés progressivement vers leurs propriétaires.
+ *
+ * Migration : ordre de cascade volontairement conservé.
+ */
+
+html body [class*="recipe"] .fn-metric,
+html body [class*="nutrition"] .fn-metric,
+html body [class*="nutri"] .fn-metric,
+html body [class*="recipe"] [class*="kcal"],
+html body [class*="recipe"] [class*="prot"],
+html body [class*="recipe"] [class*="gluc"],
+html body [class*="recipe"] [class*="lip"],
+html body [class*="ingredient"] [class*="kcal"],
+html body [class*="ingredient"] [class*="prot"],
+html body [class*="ingredient"] [class*="gluc"],
+html body [class*="ingredient"] [class*="lip"] {
+  background: var(--fn-ds-surface) !important;
+  background-image: none !important;
+}
+
+
+html body [class*="recipe"] .fn-accent-kcal,
+html body [class*="recipe"] .fn-accent-protein,
+html body [class*="recipe"] .fn-accent-carbs,
+html body [class*="recipe"] .fn-accent-fat,
+html body [class*="nutrition"] .fn-accent-kcal,
+html body [class*="nutrition"] .fn-accent-protein,
+html body [class*="nutrition"] .fn-accent-carbs,
+html body [class*="nutrition"] .fn-accent-fat {
+  background: var(--fn-ds-surface) !important;
+  background-image: none !important;
+}
+
+
+
+html body #page-donnees pre,
+html body #page-donnees code,
+html body #page-donnees .log,
+html body #page-donnees [class*="log"],
+html body #page-donnees [class*="status"],
+html body #page-donnees [class*="result"],
+html body #page-bases pre,
+html body #page-bases code {
+  background: var(--fn-ds-surface) !important;
+  background-image: none !important;
+  color: var(--fn-text, var(--fn-ds-text)) !important;
+  border-color: var(--fn-border-soft, rgba(46, 53, 43, .10)) !important;
+  box-shadow: none !important;
+}
+
+
+
+html body .fn-metric {
+  background: var(--fn-ds-surface) !important;
+  background-image: none !important;
+}
+
+html body .fn-metric::after {
+  opacity: .24;
+}
+
+
+
+@media (max-width: 820px) {
+  html body .journal-day-row-carousel.fn-carousel-zone,
+  html body .sport-day-row-carousel.fn-carousel-zone {
+    padding: 12px !important;
+  }
+}
+
+
+
+
+
+
+html body .recipe-layout,
+html body .recipe-layout > *,
+html body .recipe-summary-panel,
+html body .recipe-ingredients-panel,
+html body .recipe-ingredient-card,
+html body .recipe-card,
+html body .recipe-totals > *,
+html body .recipe-nutri-100g > *,
+html body .recipe-save-row,
+html body .recipe-empty,
+html body .recipe-photo-box {
+  background: var(--fn-ds-surface) !important;
+  background-image: none !important;
+  color: var(--fn-text, var(--fn-ds-text)) !important;
+  border-color: var(--fn-border-soft, rgba(46, 53, 43, .10)) !important;
+  box-shadow: none !important;
+}
+
+html body .recipe-totals,
+html body .recipe-nutri-100g {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+
+html body .recipe-nutri-100g [class*="kcal"],
+html body .recipe-nutri-100g [class*="cal"],
+html body .recipe-nutri-100g [class*="prot"],
+html body .recipe-nutri-100g [class*="gluc"],
+html body .recipe-nutri-100g [class*="lip"],
+html body .recipe-totals [class*="kcal"],
+html body .recipe-totals [class*="cal"],
+html body .recipe-totals [class*="prot"],
+html body .recipe-totals [class*="gluc"],
+html body .recipe-totals [class*="lip"] {
+  box-shadow: none !important;
+}
+
+
+
+html body #page-donnees .fn-ui-code-log,
+html body #page-donnees #auto-backup-status,
+html body #page-donnees #backup-status-panel,
+html body #page-donnees [id*="status"],
+html body #page-donnees [id*="diagnostic"],
+html body #page-donnees [class*="code-log"],
+html body #page-donnees [class*="log"] {
+  background: var(--fn-ds-surface) !important;
+  background-image: none !important;
+  color: var(--fn-text, var(--fn-ds-text)) !important;
+  border: 1px solid var(--fn-border-soft, rgba(46, 53, 43, .10)) !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+}
+
+
+html body #page-donnees .fn-ui-code-log *,
+html body #page-donnees #auto-backup-status *,
+html body #page-donnees #backup-status-panel * {
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}

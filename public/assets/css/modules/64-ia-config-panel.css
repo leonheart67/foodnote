@@ -1,0 +1,8 @@
+.fn-ia-config{margin:4px 0 0;border:1px solid var(--border,#e5e7eb);border-radius:14px;overflow:hidden;background:var(--card,#fff)}
+.fn-ia-config>summary{list-style:none;cursor:pointer;padding:14px 16px;display:flex;align-items:center;gap:8px;font-weight:600;color:var(--text,#111);user-select:none}
+.fn-ia-config>summary::-webkit-details-marker{display:none}
+.fn-ia-config>summary::after{content:"▸";margin-left:auto;color:var(--text3,#9aa4b2);transition:transform .15s}
+.fn-ia-config[open]>summary::after{transform:rotate(90deg)}
+.fn-ia-config>summary small{font-weight:400;color:var(--text3,#9aa4b2)}
+.fn-ia-config .fn-ia-config-body{padding:0 12px 12px;display:flex;flex-direction:column;gap:12px}
+.fn-ia-config .fn-ia-config-body>section{margin:0;box-shadow:none;border:1px solid var(--border,#eceff3)}

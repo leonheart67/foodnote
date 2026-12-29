@@ -31,10 +31,9 @@ RUN mkdir -p /srv/node_modules \
  && cp /tmp/foodnote-package.json /srv/package.json \
  && npm install --prefix /srv --omit=dev --no-audit --no-fund
 
-# Le code applicatif est monté par docker-compose dans /app.
-# On ne copie pas tout le projet ici pour éviter d'embarquer la base SQLite,
-# les fichiers CIQUAL/OpenFoodFacts et les sauvegardes dans l'image.
-# Le fichier .dockerignore réduit aussi fortement le contexte de build.
-RUN mkdir -p /app
+# Le code applicatif est COPIÉ dans l'image : une image = une version exacte (foodnote:<version>).
+# Les données restent hors de l'image, dans le volume monté sur /data (jamais copiées ici).
+# Le .dockerignore exclut database/, node_modules/, .git et les sauvegardes.
+COPY . /app
 
-CMD ["sh", "/app/start.sh"]
+CMD ["sh", "/app/scripts/runtime/start.sh"]
